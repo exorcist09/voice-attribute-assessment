@@ -2,6 +2,34 @@
 
 Thanks for taking the time. This is a **hands-on, AI-assisted build**.
 
+This submission estimates gender, adult age bracket, and spoken language from an audio upload or a PCM stream. FastAPI serves the API from one CPU-only Compose service using local audEERING, SpeechBrain, and Silero weights. The browser interface has a [frontend scaffold and implementation handoff](step_frontend.md).
+
+```bash
+docker compose up --build
+```
+
+Open [the API documentation](http://localhost:8000/docs) after the service becomes healthy. On first startup, the container downloads and checksums public model files. The `models` volume keeps them between restarts. The included audEERING checkpoint is licensed for non-commercial use. [Model sources and licenses](docs/decisions/001-public-models.md)
+
+| Route | Behavior |
+| --- | --- |
+| `GET /evaluation/report.json` | Read an aggregate evaluation report when one is available. |
+| `POST /analyze` | Send multipart field `audio` and receive the six-field response below. |
+| `WS /websocket/analyze` | Stream mono 16 kHz signed little-endian PCM16. |
+| `GET /healthz` | Check API liveness. |
+| `GET /readyz` | Check whether the models have warmed up. |
+
+```bash
+curl -F 'audio=@clip.wav' http://localhost:8000/analyze
+```
+
+WAV, MP3, WebM/Ogg Opus, AAC/M4A, and FLAC are supported. Silence, corrupt audio, and insufficient speech return `200` with `insufficient` quality and three `unknown` attributes. Missing audio returns `422`. The multipart body limit is 8 MiB. Busy workers, warming models, and analysis deadlines return `503` with `Retry-After`.
+
+The models estimate acoustic characteristics. Gender and age results are uncertain and age coverage depends on how close the estimate falls to a bracket boundary. Language is single-label, so mixed speakers and code-switching can produce uncertain results. Scores are uncalibrated and the service abstains independently for each attribute.
+
+The service keeps uploads and decoded samples in bounded request memory and uses container tmpfs for the multipart spool. WebSocket audio stays in a bounded memory buffer. Logs contain operational timings, codec, and quality.
+
+See the [runbook](docs/RUNBOOK.md) for model setup, the deterministic and real-model test commands, and how to reproduce benchmarks and evaluation. The [implementation plan](PLAN.md), [high-level design](docs/HIGH_LEVEL_DESIGN.md), and [API and streaming contract](docs/LOW_LEVEL_DESIGN.md) describe the application. The original assessment brief follows.
+
 ---
 
 ## Background
@@ -59,28 +87,6 @@ Use it however you'd actually work.
 ## Submitting your work
 
 Reply to your invitation email with the repo link and we'll get back to you.
-
-## What's here
-
-```
-app/
-  main.py        FastAPI skeleton — POST /analyze returning the contract (stubbed)
-  inference.py   predict() — IMPLEMENT your chosen attribute here
-  audio.py       audio loading/decoding helpers (stubs)
-tests/
-  test_analyze.py  a stub test to extend
-samples/
-  README.md      how to grab a sample audio clip (we don't ship audio)
-Dockerfile, docker-compose.yml, requirements.txt
-```
-
-## Running it
-
-```bash
-pip install -r requirements.txt
-uvicorn app.main:app --reload       # on :8000
-# then POST an audio file to /analyze, and build your UI against it
-```
 
 ## Suggested tools
 

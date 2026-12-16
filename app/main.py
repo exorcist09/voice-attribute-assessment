@@ -69,12 +69,6 @@ def create_app(settings: Settings | None = None, load_analyzer: Callable = Analy
         return JSONResponse({"ready": ready}, status_code=200 if ready else 503,
                             headers=None if ready else RETRY)
 
-    @application.get("/", include_in_schema=False)
-    @application.get("/live", include_in_schema=False)
-    @application.get("/evaluation", include_in_schema=False)
-    async def page() -> FileResponse:
-        return FileResponse(STATIC / "index.html")
-
     @application.get("/evaluation/report.json", include_in_schema=False)
     async def evaluation_report() -> FileResponse:
         report = Path(os.getenv("REPORT_PATH", "reports/evaluation.json"))
