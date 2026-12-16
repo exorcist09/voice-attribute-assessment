@@ -26,7 +26,7 @@ frontend/
     pcm-worklet.ts
 ```
 
-Use `next build` to export the pages into `frontend/out/`. The supplied configuration uses directory index files for clean URLs. Keep data fetches in the browser so the build works without a running API or model weights. Use relative REST and report URLs. In production, copy the export into the FastAPI image with a Node build stage and mount it at `/` with `StaticFiles(html=True)` **after** all API routes in `create_app()`. Keep the API-only app importable when an export is missing. Update `.dockerignore` to include the frontend sources and exclude `node_modules`, `.next`, and `out`. Verify direct navigation and browser refresh on all three routes. [Next.js static export guide](https://nextjs.org/docs/app/guides/static-exports) · [Trailing slash configuration](https://nextjs.org/docs/app/api-reference/config/next-config-js/trailingSlash)
+Use `next build` to export the pages into `frontend/out/`. The supplied configuration uses directory index files for clean URLs. Keep data fetches in the browser so the build works without a running API or model weights. Use relative REST and report URLs. The existing Docker build automatically builds the export when `frontend/app/page.tsx` exists, copies it into the FastAPI image, and serves it from the API origin. Use `docker compose up --build` from the repository root, then open `http://localhost:8000`. Verify direct navigation and browser refresh on all three routes. [Next.js static export guide](https://nextjs.org/docs/app/guides/static-exports) · [Trailing slash configuration](https://nextjs.org/docs/app/api-reference/config/next-config-js/trailingSlash)
 
 ## Clip analysis at `/`
 

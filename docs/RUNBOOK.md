@@ -13,7 +13,7 @@ curl.exe --fail-with-body http://localhost:8000/readyz
 curl.exe --fail-with-body -F "audio=@clip.wav" http://localhost:8000/analyze
 ```
 
-The first run downloads about 420 MB of weights. The HTTP listener starts after downloading, and readiness changes to `200` after model warmup. The service binds to loopback, runs as an unprivileged user, and mounts its root filesystem read-only. The `models` volume is writable for artifacts. Multipart uploads may spill into the 32 MiB `/tmp` tmpfs and are closed when parsing or processing ends. `docker compose down` keeps the model volume.
+The first run downloads about 420 MB of weights. The HTTP listener starts after downloading, and readiness changes to `200` after model warmup. Once `frontend/app/page.tsx` is present, the Docker build compiles the Next.js static export and FastAPI serves it at the same origin. With the scaffold alone, the service starts in API-only mode. The service binds to loopback, runs as an unprivileged user, and mounts its root filesystem read-only. The `models` volume is writable for artifacts. Multipart uploads may spill into the 32 MiB `/tmp` tmpfs and are closed when parsing or processing ends. `docker compose down` keeps the model volume.
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
@@ -24,6 +24,7 @@ The first run downloads about 420 MB of weights. The HTTP listener starts after 
 | `UPLOAD_TIMEOUT_SECONDS` | `15` | Request body receive limit in seconds. |
 | `STREAM_SESSIONS` | `4` | Simultaneous WebSocket sessions. |
 | `STREAM_TIMEOUT_SECONDS` | `60` | Maximum lifetime of a WebSocket session. |
+| `FRONTEND_DIST` | `frontend/out` locally, `/app/frontend/out` in Compose | Location of the Next.js static export. |
 | `REPORT_PATH` | `reports/evaluation.json` locally, `/reports/evaluation.json` in Compose | Aggregate report shown by the UI. |
 
 On a ready service, submit a known local speech clip, then submit silence and corrupt input to verify the insufficient-quality response. Follow the [API design](LOW_LEVEL_DESIGN.md) for overload and WebSocket behavior. The [frontend handoff](../step_frontend.md) covers browser-specific acceptance checks.
@@ -64,6 +65,8 @@ docker compose run --rm -T -v "${PWD}/datasets:/datasets:ro" -v "${PWD}/reports:
 Alternatively run `python -m scripts.evaluate datasets/fleurs/manifest.csv --dataset "FLEURS test subset" --variants` in a local real-model environment. Read `reports/evaluation.json` or request `/evaluation/report.json` from the service.
 
 Run `python -m scripts.prepare_vctk` for a small [CSTR VCTK Corpus](https://datashare.ed.ac.uk/handle/10283/3443) age-labeled subset. The script fetches one recording per selected speaker from the public [VCTK mirror](https://huggingface.co/datasets/julianyi1/VCTK) and records the mirror revision. Feed `datasets/vctk/manifest.csv` into the same evaluator. The VCTK test subset is English read speech and represents a limited age range.
+
+To reproduce the [combined pilot](RESULTS.md), pass both manifests in the same invocation with `--variants`. The evaluator resolves audio paths relative to the manifest that supplied each row.
 
 For an age-labeled test, supply a CSV with `file` and one or more of `gender`, `age_years`, `age_bracket`, and `language`. Use exact age where available or one of the four published brackets. Exclude broad age bands that overlap multiple brackets. Optional `speaker`, `source`, `split`, and `condition` columns support split isolation and stratified reporting. An input with an exact age contributes to MAE when the age model yields a finite estimate. Keep all variants of a speaker and source in the same split. The analyzer uses frozen thresholds for the run.
 

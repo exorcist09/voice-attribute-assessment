@@ -5,6 +5,7 @@ services:
       - "127.0.0.1:8000:8000"
     environment:
       MODEL_THREADS: ${MODEL_THREADS:-2}
+      FRONTEND_DIST: /app/frontend/out
       REPORT_PATH: /reports/evaluation.json
     volumes:
       - models:/models

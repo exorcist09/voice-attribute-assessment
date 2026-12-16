@@ -8,7 +8,7 @@ This submission estimates gender, adult age bracket, and spoken language from an
 docker compose up --build
 ```
 
-Open [the API documentation](http://localhost:8000/docs) after the service becomes healthy. On first startup, the container downloads and checksums public model files. The `models` volume keeps them between restarts. The included audEERING checkpoint is licensed for non-commercial use. [Model sources and licenses](docs/decisions/001-public-models.md)
+Open [the API documentation](http://localhost:8000/docs) after the service becomes healthy. Once the Next.js pages are in place, the same command builds and serves them at [http://localhost:8000](http://localhost:8000). On first startup, the container downloads and checksums public model files. The `models` volume keeps them between restarts. The included audEERING checkpoint is licensed for non-commercial use. [Model sources and licenses](docs/decisions/001-public-models.md)
 
 | Route | Behavior |
 | --- | --- |
@@ -28,7 +28,7 @@ The models estimate acoustic characteristics. Gender and age results are uncerta
 
 The service keeps uploads and decoded samples in bounded request memory and uses container tmpfs for the multipart spool. WebSocket audio stays in a bounded memory buffer. Logs contain operational timings, codec, and quality.
 
-See the [runbook](docs/RUNBOOK.md) for model setup, the deterministic and real-model test commands, and how to reproduce benchmarks and evaluation. The [implementation plan](PLAN.md), [high-level design](docs/HIGH_LEVEL_DESIGN.md), and [API and streaming contract](docs/LOW_LEVEL_DESIGN.md) describe the application. The original assessment brief follows.
+See the [runbook](docs/RUNBOOK.md) for model setup, test commands, and how to reproduce the [measured latency and labeled evaluation](docs/RESULTS.md). The [implementation plan](PLAN.md), [high-level design](docs/HIGH_LEVEL_DESIGN.md), and [API and streaming contract](docs/LOW_LEVEL_DESIGN.md) describe the application. The original assessment brief follows.
 
 ---
 

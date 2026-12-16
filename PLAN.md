@@ -604,7 +604,7 @@ Keep observability lightweight. Do not introduce Prometheus, Grafana, or a separ
 
 ## 11. Docker and Deployment
 
-`docker compose up --build` starts one FastAPI service with the REST API and WebSocket route on port 8000. The frontend handoff adds a Next.js static export to that service. The startup command downloads checksummed public artifacts into a persistent model volume, then starts the server. The models warm in the background and Compose checks `GET /readyz`. Run with an unprivileged user, a read-only image filesystem, and tmpfs for temporary multipart spooling.
+`docker compose up --build` starts one FastAPI service on port 8000. When the Next.js pages are in place, the Docker build bundles their static export into the service alongside the REST API and WebSocket route. The startup command downloads checksummed public artifacts into a persistent model volume, then starts the server. The models warm in the background and Compose checks `GET /readyz`. Run with an unprivileged user, a read-only image filesystem, and tmpfs for temporary multipart spooling.
 
 ### Expected startup
 

@@ -1,3 +1,14 @@
+FROM node:24-bookworm-slim AS frontend
+
+ENV NEXT_TELEMETRY_DISABLED=1
+WORKDIR /frontend
+COPY frontend/ ./
+RUN if [ -f app/page.tsx ]; then \
+        npm ci --no-audit --no-fund && npm run build; \
+    else \
+        mkdir -p out; \
+    fi
+
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 MODEL_DIR=/models HOME=/tmp
@@ -14,6 +25,7 @@ COPY app/ app/
 COPY scripts/ scripts/
 COPY tests/ tests/
 COPY pytest.ini .
+COPY --from=frontend /frontend/out/ frontend/out/
 
 USER voiceapp
 EXPOSE 8000

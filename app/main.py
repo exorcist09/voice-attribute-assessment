@@ -10,6 +10,7 @@ from uuid import uuid4
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.intake import RETRY, UploadIntake
 from app.models import AnalyzeResponse
@@ -95,6 +96,10 @@ def create_app(settings: Settings | None = None, load_analyzer: Callable = Analy
         finally:
             if not audio.file.closed:
                 await audio.close()
+
+    frontend = Path(os.getenv("FRONTEND_DIST", str(Path(__file__).resolve().parents[1] / "frontend" / "out")))
+    if (frontend / "index.html").is_file():
+        application.mount("/", StaticFiles(directory=frontend, html=True), name="frontend")
 
     return application
 
