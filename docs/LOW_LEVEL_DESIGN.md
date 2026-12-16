@@ -23,7 +23,7 @@
 | `app/models.py` | Typed response fields and bounded confidence. |
 | `app/audio.py` | Bounded file-like decode, sample normalization, quality flags and contiguous speech selection. |
 | `app/inference.py` | Model adapters, score conversion, class mapping and independent abstention. |
-| `app/static/` | Same-origin HTML, CSS and JavaScript page. |
+| `frontend/` | Next.js App Router and TypeScript scaffold. Implement the same-origin static export using [the frontend handoff](../step_frontend.md). |
 | `scripts/` | Revision-pinned model preparation and repeatable HTTP benchmark/evaluation. |
 | `tests/` | Contract, media, quality, deadlines, privacy and opt-in model smoke tests. |
 
