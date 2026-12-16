@@ -125,7 +125,7 @@ class Predictor:
         return predictor
 
     def predict(self, samples: np.ndarray, quality: Quality, check_budget: Callable[[], None],
-                timings: dict[str, int | str]) -> dict[str, Attribute]:
+                timings: dict[str, int | str], *, raw_age: list[float] | None = None) -> dict[str, Attribute]:
         attributes = {key: Attribute() for key in ("gender", "age_bracket", "language")}
         failures = 0
         for name in ("age_gender", "language"):
@@ -134,6 +134,8 @@ class Predictor:
             try:
                 if name == "age_gender":
                     age, gender = self.age_gender.run(samples)
+                    if raw_age is not None and math.isfinite(age):
+                        raw_age.append(age)
                     attributes.update(demographic_estimates(age, gender, quality))
                 else:
                     scores = self.language.run(samples)

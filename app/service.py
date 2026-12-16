@@ -24,7 +24,7 @@ class Settings:
     threads: int = 2
     workers: int = 1
     queue: int = 1
-    analysis_budget: float = 5.0
+    analysis_budget: float = 20.0
     upload_timeout: float = 15.0
     session_timeout: float = 60.0
     sessions: int = 4
@@ -36,7 +36,7 @@ class Settings:
             threads=int(os.getenv("MODEL_THREADS", "2")),
             workers=int(os.getenv("ANALYSIS_WORKERS", "1")),
             queue=int(os.getenv("ANALYSIS_QUEUE", "1")),
-            analysis_budget=float(os.getenv("ANALYSIS_BUDGET_SECONDS", "5")),
+            analysis_budget=float(os.getenv("ANALYSIS_BUDGET_SECONDS", "20")),
             upload_timeout=float(os.getenv("UPLOAD_TIMEOUT_SECONDS", "15")),
             session_timeout=float(os.getenv("STREAM_TIMEOUT_SECONDS", "60")),
             sessions=int(os.getenv("STREAM_SESSIONS", "4")),
@@ -74,7 +74,8 @@ class Analyzer:
         return cls(detector, Predictor.load(settings.model_dir, settings.threads))
 
     def analyze(self, source: bytes | Audio, contact_id: UUID, started: float,
-                deadline: float) -> AnalyzeResponse:
+                deadline: float, *, profile: dict[str, int | str] | None = None,
+                raw_age: list[float] | None = None) -> AnalyzeResponse:
         def check_budget() -> None:
             if perf_counter() >= deadline:
                 raise Deadline
@@ -93,7 +94,7 @@ class Analyzer:
             timings["quality"] = speech.quality
             estimates = {}
             if speech.quality != "insufficient":
-                estimates = self.predictor.predict(speech.samples, speech.quality, check_budget, timings)
+                estimates = self.predictor.predict(speech.samples, speech.quality, check_budget, timings, raw_age=raw_age)
             check_budget()
             timings["status"] = "ok"
             return AnalyzeResponse(
@@ -105,6 +106,8 @@ class Analyzer:
             raise
         finally:
             timings["processing_ms"] = round((perf_counter() - started) * 1000)
+            if profile is not None:
+                profile.update(timings)
             LOG.info("analysis %s", json.dumps(timings, separators=(",", ":")))
 
 
