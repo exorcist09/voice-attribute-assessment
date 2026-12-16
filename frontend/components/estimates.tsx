@@ -1,18 +1,38 @@
 'use client';
 
 import { AnalyzeResponse, AttributeEstimate, AudioQuality } from '../lib/contracts';
+import {
+  AlertIcon,
+  AudioWaveIcon,
+  ClockIcon,
+  GlobeIcon,
+  SparkCheckIcon,
+  UserIcon,
+} from './icons';
+import {
+  BadgeTone,
+  EmptyState,
+  Notice,
+  Panel,
+  PanelHeader,
+  ProgressBar,
+  StatGrid,
+  StatTile,
+  StatusBadge,
+} from './ui';
 
 interface EstimatesProps {
   result: AnalyzeResponse | null;
   heading?: string;
   stageLabel?: string;
   audioSeconds?: number | null;
+  isLoading?: boolean;
 }
 
-const QUALITY_LABELS: Record<AudioQuality, string> = {
-  good: 'Good',
-  degraded: 'Degraded',
-  insufficient: 'Insufficient',
+const QUALITY_META: Record<AudioQuality, { label: string; tone: BadgeTone }> = {
+  good: { label: 'Good quality', tone: 'accent' },
+  degraded: { label: 'Degraded quality', tone: 'warning' },
+  insufficient: { label: 'Insufficient speech', tone: 'danger' },
 };
 
 const GENDER_LABELS: Record<string, string> = {
@@ -29,7 +49,7 @@ function formatLanguagePrediction(code: string): string {
     const display = new Intl.DisplayNames(['en'], { type: 'language' });
     const name = display.of(code);
     if (name && name.toLowerCase() !== code.toLowerCase()) {
-      return `${code} (${name})`;
+      return `${code} · ${name}`;
     }
   } catch {
     // Keep canonical code if Intl.DisplayNames does not recognize it.
@@ -62,75 +82,134 @@ export function Estimates({
   heading = 'Estimates',
   stageLabel,
   audioSeconds = null,
+  isLoading = false,
 }: EstimatesProps) {
-  if (!result) {
+  if (isLoading && !result) {
     return (
-      <section className="panel" aria-labelledby="estimates-heading">
-        <div className="panel-header">
-          <h2 id="estimates-heading">{heading}</h2>
+      <Panel labelledBy="estimates-heading" busy>
+        <PanelHeader
+          title={heading}
+          titleId="estimates-heading"
+          subtitle="Decoding audio and running attribute estimators…"
+          badge={
+            <StatusBadge tone="info" icon={<span className="spinner" aria-hidden="true" />}>
+              Analyzing
+            </StatusBadge>
+          }
+        />
+
+        <StatGrid>
+          <StatTile
+            label="Audio quality"
+            value={<div className="skeleton-line" style={{ width: '96px', marginTop: '4px' }} />}
+          />
+          <StatTile
+            label="Processing time"
+            value={<div className="skeleton-line" style={{ width: '72px', marginTop: '4px' }} />}
+          />
+        </StatGrid>
+
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th scope="col">Attribute</th>
+                <th scope="col">Prediction</th>
+                <th scope="col">Uncalibrated confidence</th>
+              </tr>
+            </thead>
+            <tbody>
+              {['Gender', 'Age bracket', 'Language'].map((label) => (
+                <tr key={label}>
+                  <th scope="row">{label}</th>
+                  <td>
+                    <div className="skeleton-line" style={{ width: '108px' }} />
+                  </td>
+                  <td>
+                    <div className="skeleton-line" style={{ width: '160px' }} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
-        <p className="muted">
-          No estimates yet. Select or record an audio clip and run analysis to view predictions.
-        </p>
-      </section>
+      </Panel>
     );
   }
+
+  if (!result) {
+    return (
+      <Panel labelledBy="estimates-heading">
+        <PanelHeader title={heading} titleId="estimates-heading" />
+        <EmptyState
+          icon={<AudioWaveIcon size={17} />}
+          title="No estimates yet"
+          description="Select or record an audio clip and run analysis to view gender, age bracket, and language predictions."
+        />
+      </Panel>
+    );
+  }
+
+  const qualityInfo = QUALITY_META[result.audio_quality];
+  const QualityIcon = result.audio_quality === 'good' ? SparkCheckIcon : AlertIcon;
 
   const rows: Array<{
     key: 'gender' | 'age_bracket' | 'language';
     label: string;
     estimate: AttributeEstimate;
+    Icon: typeof UserIcon;
   }> = [
-    { key: 'gender', label: 'Gender', estimate: result.gender },
-    { key: 'age_bracket', label: 'Age bracket', estimate: result.age_bracket },
-    { key: 'language', label: 'Language', estimate: result.language },
+    { key: 'gender', label: 'Gender', estimate: result.gender, Icon: UserIcon },
+    { key: 'age_bracket', label: 'Age bracket', estimate: result.age_bracket, Icon: ClockIcon },
+    { key: 'language', label: 'Language', estimate: result.language, Icon: GlobeIcon },
   ];
 
   return (
-    <section className="panel" aria-labelledby="estimates-heading" aria-live="polite">
-      <div className="panel-header">
-        <div>
-          <h2 id="estimates-heading">{heading}</h2>
-          <p className="small muted">
+    <Panel labelledBy="estimates-heading" live="polite">
+      <PanelHeader
+        title={heading}
+        titleId="estimates-heading"
+        subtitle={
+          <>
             Confidence scores are <strong>uncalibrated</strong> acoustic estimates.
-          </p>
-        </div>
-        {stageLabel ? <span className="badge badge-neutral">{stageLabel}</span> : null}
-      </div>
+          </>
+        }
+        badge={stageLabel ? <StatusBadge tone="neutral">{stageLabel}</StatusBadge> : undefined}
+      />
 
-      <dl className="meta-strip">
-        <div>
-          <dt>Audio quality</dt>
-          <dd>
-            <span className={`badge badge-quality-${result.audio_quality}`}>
-              {QUALITY_LABELS[result.audio_quality]}
-            </span>
-          </dd>
-        </div>
-        <div>
-          <dt>Processing time</dt>
-          <dd className="mono">{result.processing_ms} ms</dd>
-        </div>
+      <StatGrid>
+        <StatTile
+          label="Audio quality"
+          value={
+            <StatusBadge tone={qualityInfo.tone} icon={<QualityIcon size={13} />}>
+              {qualityInfo.label}
+            </StatusBadge>
+          }
+        />
+        <StatTile label="Processing time" value={`${result.processing_ms} ms`} mono />
         {audioSeconds !== null ? (
-          <div>
-            <dt>Session audio</dt>
-            <dd className="mono">{audioSeconds.toFixed(1)} s</dd>
-          </div>
+          <StatTile label="Session audio" value={`${audioSeconds.toFixed(1)} s`} mono />
         ) : null}
-      </dl>
+        <StatTile
+          label="Contact ID"
+          value={`${result.contact_id.slice(0, 8)}…`}
+          mono
+          title={result.contact_id}
+        />
+      </StatGrid>
 
       {result.audio_quality === 'insufficient' ? (
-        <div className="notice notice-warning" role="status">
+        <Notice tone="warning" role="status">
           <strong>Insufficient speech detected.</strong> Record or upload a few seconds of clear
           speech with minimal background noise, then try again.
-        </div>
+        </Notice>
       ) : null}
 
       {result.audio_quality === 'degraded' ? (
-        <div className="notice notice-info" role="status">
+        <Notice tone="info" role="status">
           Audio quality is degraded (noise, clipping, or narrowband input). Uncertain attributes
           abstain as Unknown.
-        </div>
+        </Notice>
       ) : null}
 
       <div className="table-wrap">
@@ -143,23 +222,38 @@ export function Estimates({
             </tr>
           </thead>
           <tbody>
-            {rows.map(({ key, label, estimate }) => {
+            {rows.map(({ key, label, estimate, Icon }) => {
               const isUnknown = estimate.prediction === 'unknown';
+              const pct = isUnknown ? 0 : Math.max(0, Math.min(100, estimate.confidence * 100));
               return (
                 <tr key={key}>
-                  <th scope="row">{label}</th>
+                  <th scope="row">
+                    <span className="attr-cell">
+                      <Icon size={15} className="attr-icon" />
+                      <span>{label}</span>
+                    </span>
+                  </th>
                   <td>
-                    <span className={isUnknown ? 'prediction-unknown' : 'prediction-value'}>
+                    <span className={isUnknown ? 'prediction-unknown-pill' : 'prediction-pill'}>
                       {formatPrediction(key, estimate.prediction)}
                     </span>
                   </td>
-                  <td className="mono">{formatConfidence(estimate)}</td>
+                  <td>
+                    <div className="confidence-cell">
+                      <ProgressBar
+                        value={pct}
+                        tone={isUnknown ? 'muted' : 'accent'}
+                        maxWidth="120px"
+                      />
+                      <span className="mono small">{formatConfidence(estimate)}</span>
+                    </div>
+                  </td>
                 </tr>
               );
             })}
           </tbody>
         </table>
       </div>
-    </section>
+    </Panel>
   );
 }

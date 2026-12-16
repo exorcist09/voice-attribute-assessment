@@ -2,11 +2,12 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { AudioWaveIcon, ChartBarIcon, RadioIcon } from './icons';
 
 const NAV_ITEMS = [
-  { href: '/', label: 'Clip analysis' },
-  { href: '/live/', label: 'Live stream' },
-  { href: '/evaluation/', label: 'Evaluation' },
+  { href: '/', label: 'Clip analysis', Icon: AudioWaveIcon },
+  { href: '/live/', label: 'Live stream', Icon: RadioIcon },
+  { href: '/evaluation/', label: 'Evaluation', Icon: ChartBarIcon },
 ];
 
 function isRouteActive(pathname: string, href: string): boolean {
@@ -23,16 +24,17 @@ export function SiteNav() {
   return (
     <nav className="site-nav" aria-label="Primary">
       <ul className="nav-list">
-        {NAV_ITEMS.map((item) => {
-          const active = isRouteActive(pathname, item.href);
+        {NAV_ITEMS.map(({ href, label, Icon }) => {
+          const active = isRouteActive(pathname, href);
           return (
-            <li key={item.href}>
+            <li key={href}>
               <Link
-                href={item.href}
+                href={href}
                 className={active ? 'nav-link nav-link-active' : 'nav-link'}
                 aria-current={active ? 'page' : undefined}
               >
-                {item.label}
+                <Icon size={15} />
+                <span>{label}</span>
               </Link>
             </li>
           );

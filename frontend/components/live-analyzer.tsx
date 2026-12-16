@@ -3,7 +3,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { buildWebSocketUrl } from '../lib/api';
 import { AnalyzeResponse, parseStreamServerMessage } from '../lib/contracts';
+import { AudioLevelMeter } from './audio-level-meter';
 import { Estimates } from './estimates';
+import { RadioIcon } from './icons';
+import {
+  BadgeTone,
+  Button,
+  Notice,
+  Panel,
+  PanelHeader,
+  ProgressBar,
+  StatusBadge,
+} from './ui';
 
 type LiveStatus = 'idle' | 'connecting' | 'recording' | 'stopping' | 'completed' | 'error';
 
@@ -14,13 +25,13 @@ const MAX_CAPTURE_SECONDS = 38; // Leave roughly one 20s analysis budget before 
 const HANDSHAKE_TIMEOUT_MS = 10_000;
 const FLUSH_TIMEOUT_MS = 400;
 
-const STATUS_LABELS: Record<LiveStatus, string> = {
-  idle: 'Ready',
-  connecting: 'Connecting…',
-  recording: 'Streaming live audio',
-  stopping: 'Finalizing…',
-  completed: 'Completed',
-  error: 'Disconnected / Error',
+const STATUS_META: Record<LiveStatus, { label: string; tone: BadgeTone; pulse?: boolean }> = {
+  idle: { label: 'Ready', tone: 'neutral' },
+  connecting: { label: 'Connecting…', tone: 'info', pulse: true },
+  recording: { label: 'Streaming live audio', tone: 'danger', pulse: true },
+  stopping: { label: 'Finalizing…', tone: 'info', pulse: true },
+  completed: { label: 'Completed', tone: 'accent' },
+  error: { label: 'Disconnected / Error', tone: 'danger' },
 };
 
 function describeLiveStartError(error: unknown): string {
@@ -50,6 +61,7 @@ function describeLiveStartError(error: unknown): string {
 export function LiveAnalyzer() {
   const [status, setStatus] = useState<LiveStatus>('idle');
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [analyserNode, setAnalyserNode] = useState<AnalyserNode | null>(null);
   const [result, setResult] = useState<AnalyzeResponse | null>(null);
   const [isFinal, setIsFinal] = useState(false);
   const [audioSeconds, setAudioSeconds] = useState<number | null>(null);
@@ -102,6 +114,9 @@ export function LiveAnalyzer() {
       const resolve = flushResolverRef.current;
       flushResolverRef.current = null;
       resolve();
+    }
+    if (mountedRef.current) {
+      setAnalyserNode(null);
     }
     if (workletNodeRef.current) {
       workletNodeRef.current.port.onmessage = null;
@@ -465,6 +480,9 @@ export function LiveAnalyzer() {
             const silentGain = audioContext.createGain();
             silentGain.gain.value = 0;
 
+            const analyser = audioContext.createAnalyser();
+            analyser.fftSize = 128;
+
             worklet.port.onmessage = (portEvent: MessageEvent) => {
               const payload = portEvent.data as { type?: string; buffer?: ArrayBuffer } | null;
               if (!payload) {
@@ -479,6 +497,7 @@ export function LiveAnalyzer() {
               }
             };
 
+            source.connect(analyser);
             source.connect(worklet);
             worklet.connect(silentGain);
             silentGain.connect(audioContext.destination);
@@ -486,6 +505,7 @@ export function LiveAnalyzer() {
             sourceNodeRef.current = source;
             workletNodeRef.current = worklet;
             gainNodeRef.current = silentGain;
+            setAnalyserNode(analyser);
           } catch {
             failSession('Failed to wire the AudioWorklet microphone graph.');
             return;
@@ -542,75 +562,107 @@ export function LiveAnalyzer() {
   }
 
   const isBusy = status === 'connecting' || status === 'recording' || status === 'stopping';
+  const progressPct = Math.min(100, (elapsedSeconds / MAX_CAPTURE_SECONDS) * 100);
+  const statusMeta = STATUS_META[status];
 
   return (
     <div className="stack-lg">
-      <section className="panel" aria-labelledby="live-controls-heading">
-        <div className="panel-header">
-          <div>
-            <h2 id="live-controls-heading">Live microphone stream</h2>
-            <p className="small muted">
-              Streams mono 16 kHz PCM16 over WebSocket to <code>/websocket/analyze</code>. Capture
-              stops automatically at {MAX_CAPTURE_SECONDS} seconds so final inference finishes
-              inside the 60-second session limit.
-            </p>
-          </div>
-          <span className={`badge badge-status-${status}`} role="status" aria-live="polite">
-            {STATUS_LABELS[status]}
-          </span>
-        </div>
+      <Panel labelledBy="live-controls-heading">
+        <PanelHeader
+          title="Live microphone stream"
+          titleId="live-controls-heading"
+          subtitle={
+            <>
+              Streams mono 16 kHz PCM16 over WebSocket. Stops automatically at{' '}
+              {MAX_CAPTURE_SECONDS}s so final inference finishes inside the 60s session window.
+              <div className="protocol-chips" aria-label="Stream protocol configuration">
+                <span className="format-pill">16 kHz</span>
+                <span className="format-pill">Mono PCM16</span>
+                <span className="format-pill">Rolling 5s window</span>
+                <span className="format-pill">WS /websocket/analyze</span>
+              </div>
+            </>
+          }
+          badge={
+            <StatusBadge tone={statusMeta.tone} pulse={statusMeta.pulse} role="status" live="polite">
+              {statusMeta.label}
+            </StatusBadge>
+          }
+        />
 
-        <dl className="meta-strip">
+        <div className="live-telemetry">
           <div>
-            <dt>Connection status</dt>
-            <dd>{STATUS_LABELS[status]}</dd>
+            <div className="live-timer-row">
+              <span className="live-timer-label">Elapsed stream duration</span>
+              <span className="live-timer-value mono">
+                {elapsedSeconds.toFixed(1)}s{' '}
+                <span className="live-timer-cap">/ {MAX_CAPTURE_SECONDS}s</span>
+              </span>
+            </div>
+            <ProgressBar
+              value={progressPct}
+              tone={status === 'recording' ? 'danger' : 'accent'}
+            />
           </div>
-          <div>
-            <dt>Elapsed audio</dt>
-            <dd className="mono">
-              {elapsedSeconds.toFixed(1)} s / {MAX_CAPTURE_SECONDS} s
-            </dd>
+
+          <div className="live-meter-group">
+            <span className="xs muted">Input level</span>
+            <AudioLevelMeter
+              analyser={analyserNode}
+              active={status === 'recording'}
+              variant="recording"
+              barCount={12}
+            />
           </div>
-        </dl>
+        </div>
 
         <div className="button-row">
           {!isBusy ? (
-            <button type="button" className="btn btn-primary" onClick={() => void startSession()}>
+            <Button
+              variant="primary"
+              icon={<RadioIcon size={15} />}
+              onClick={() => void startSession()}
+            >
               {status === 'completed' || status === 'error'
                 ? 'Start new live session'
                 : 'Start live analysis'}
-            </button>
+            </Button>
           ) : (
-            <button
-              type="button"
-              className="btn btn-danger"
+            <Button
+              variant="danger"
+              loading={status === 'stopping'}
+              icon={
+                status !== 'stopping' ? (
+                  <span className="status-dot status-dot-pulse" aria-hidden="true" />
+                ) : undefined
+              }
               onClick={() => void stopSession('user')}
               disabled={status === 'stopping'}
-              aria-busy={status === 'stopping'}
             >
               {status === 'stopping' ? 'Waiting for final result…' : 'Stop and finalize'}
-            </button>
+            </Button>
           )}
         </div>
 
         {retryNotice ? (
-          <div className="notice notice-info" role="status" aria-live="polite">
+          <Notice tone="info" role="status" live="polite">
             {retryNotice}
-          </div>
+          </Notice>
         ) : null}
 
         {errorMessage ? (
-          <div className="notice notice-error" role="alert">
+          <Notice tone="error" role="alert">
             <strong>Live session error:</strong> {errorMessage}
-          </div>
+          </Notice>
         ) : null}
-      </section>
+      </Panel>
 
       <Estimates
         result={result}
         heading="Live estimates"
         stageLabel={result ? (isFinal ? 'Final estimate' : 'Progressive estimate') : undefined}
         audioSeconds={audioSeconds}
+        isLoading={status === 'connecting' || status === 'stopping'}
       />
     </div>
   );

@@ -1,15 +1,13 @@
 import { EvaluationReportView } from '../../components/evaluation-report';
+import { PageHeader } from '../../components/ui';
 
 export default function EvaluationPage() {
   return (
     <>
-      <header className="page-header">
-        <h1>Evaluation report</h1>
-        <p>
-          Aggregate coverage, accepted accuracy, calibration, confusion matrices, and stage latency
-          from held-out evaluation runs.
-        </p>
-      </header>
+      <PageHeader
+        title="Evaluation report"
+        description="Aggregate coverage, accepted accuracy, calibration, confusion matrices, and stage latency from held-out evaluation runs."
+      />
       <EvaluationReportView />
     </>
   );

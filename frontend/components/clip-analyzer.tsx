@@ -1,6 +1,6 @@
 'use client';
 
-import { ChangeEvent, useEffect, useRef, useState } from 'react';
+import { ChangeEvent, DragEvent, useEffect, useRef, useState } from 'react';
 import {
   ALLOWED_AUDIO_ACCEPT,
   ApiError,
@@ -10,7 +10,18 @@ import {
   formatBytes,
 } from '../lib/api';
 import { AnalyzeResponse } from '../lib/contracts';
+import { AudioLevelMeter } from './audio-level-meter';
 import { Estimates } from './estimates';
+import { MicIcon, UploadCloudIcon } from './icons';
+import {
+  Button,
+  EmptyState,
+  Notice,
+  Panel,
+  PanelHeader,
+  ProgressBar,
+  StatusBadge,
+} from './ui';
 
 const MAX_RECORD_MS = 10_000;
 
@@ -23,6 +34,8 @@ const PREFERRED_RECORDING_MIMES = [
   'audio/mp4',
   'audio/mpeg',
 ];
+
+const SUPPORTED_FORMATS = ['WAV', 'MP3', 'WebM', 'OGG', 'M4A', 'FLAC'];
 
 interface SelectedAudio {
   blob: Blob;
@@ -65,6 +78,8 @@ export function ClipAnalyzer() {
   const [isRecording, setIsRecording] = useState(false);
   const [isRequestingMic, setIsRequestingMic] = useState(false);
   const [recordElapsedMs, setRecordElapsedMs] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const [analyserNode, setAnalyserNode] = useState<AnalyserNode | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [result, setResult] = useState<AnalyzeResponse | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -73,6 +88,7 @@ export function ClipAnalyzer() {
   const previewUrlRef = useRef<string | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
+  const meterContextRef = useRef<AudioContext | null>(null);
   const tickTimerRef = useRef<number | null>(null);
   const stopTimerRef = useRef<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -95,6 +111,14 @@ export function ClipAnalyzer() {
     if (stopTimerRef.current !== null) {
       window.clearTimeout(stopTimerRef.current);
       stopTimerRef.current = null;
+    }
+    if (meterContextRef.current) {
+      const ctx = meterContextRef.current;
+      meterContextRef.current = null;
+      void ctx.close().catch(() => undefined);
+    }
+    if (mountedRef.current) {
+      setAnalyserNode(null);
     }
     if (streamRef.current) {
       for (const track of streamRef.current.getTracks()) {
@@ -152,9 +176,7 @@ export function ClipAnalyzer() {
     setCaptureError(null);
   }
 
-  function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    event.target.value = '';
+  function applySelectedFile(file: File | undefined) {
     if (!file) {
       return;
     }
@@ -170,6 +192,34 @@ export function ClipAnalyzer() {
         `This file is ${formatBytes(file.size)}, which exceeds the safe ${formatBytes(MAX_UPLOAD_BYTES)} upload limit inside the 8 MiB request cap. Select or record a smaller clip.`,
       );
     }
+  }
+
+  function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    applySelectedFile(file);
+  }
+
+  function handleDragOver(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault();
+    if (!inputsDisabled) {
+      setIsDragging(true);
+    }
+  }
+
+  function handleDragLeave(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault();
+    setIsDragging(false);
+  }
+
+  function handleDrop(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault();
+    setIsDragging(false);
+    if (inputsDisabled) {
+      return;
+    }
+    const file = event.dataTransfer.files?.[0];
+    applySelectedFile(file);
   }
 
   async function startRecording() {
@@ -214,6 +264,24 @@ export function ClipAnalyzer() {
     setIsRequestingMic(false);
 
     streamRef.current = stream;
+
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (AudioCtx) {
+        const ctx = new AudioCtx();
+        const source = ctx.createMediaStreamSource(stream);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 128;
+        source.connect(analyser);
+        meterContextRef.current = ctx;
+        setAnalyserNode(analyser);
+      }
+    } catch {
+      // Visual meter is optional; continue recording even if AudioContext is unavailable.
+    }
+
     const preferredMime = chooseRecordingMimeType();
     let recorder: MediaRecorder;
     try {
@@ -357,133 +425,210 @@ export function ClipAnalyzer() {
     }
   }
 
+  const inputsDisabled = isRecording || isAnalyzing || isRequestingMic;
+  const recordPct = Math.min(100, (recordElapsedMs / MAX_RECORD_MS) * 100);
+
   return (
     <div className="stack-lg">
-      <section className="panel" aria-labelledby="clip-input-heading">
-        <div className="panel-header">
-          <div>
-            <h2 id="clip-input-heading">Audio input</h2>
-            <p className="small muted">
-              Upload WAV, MP3, WebM/Ogg Opus, AAC/M4A, or FLAC (under{' '}
-              {formatBytes(MAX_UPLOAD_BYTES)}), or record up to 10 seconds from your microphone.
-            </p>
-          </div>
-        </div>
+      <Panel labelledBy="clip-input-heading">
+        <PanelHeader
+          title="Audio input"
+          titleId="clip-input-heading"
+          subtitle={`Drop an audio clip under ${formatBytes(MAX_UPLOAD_BYTES)} or record up to 10 seconds. Decoded in memory and discarded after inference.`}
+          badge={
+            isRecording ? (
+              <StatusBadge tone="danger" pulse>
+                Recording
+              </StatusBadge>
+            ) : selected ? (
+              <StatusBadge tone="accent">Clip ready</StatusBadge>
+            ) : (
+              <StatusBadge tone="neutral">Waiting for audio</StatusBadge>
+            )
+          }
+        />
 
         <div className="input-grid">
           <div className="input-card">
-            <h3>Upload audio file</h3>
-            <label htmlFor="audio-file-input" className="field-label">
-              Choose an audio clip
-            </label>
-            <input
-              ref={fileInputRef}
-              id="audio-file-input"
-              type="file"
-              accept={ALLOWED_AUDIO_ACCEPT}
-              disabled={isRecording || isAnalyzing || isRequestingMic}
-              onChange={handleFileChange}
-              className="file-input"
-            />
+            <div className="stack-sm">
+              <div className="input-card-head">
+                <span className="input-card-icon">
+                  <UploadCloudIcon size={17} />
+                </span>
+                <h3>Upload audio file</h3>
+              </div>
+
+              <div
+                className={[
+                  'dropzone',
+                  isDragging ? 'dropzone-active' : '',
+                  inputsDisabled ? 'dropzone-disabled' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+                onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onDrop={handleDrop}
+              >
+                <span className="dropzone-icon-ring" aria-hidden="true">
+                  <UploadCloudIcon size={18} />
+                </span>
+                <label htmlFor="audio-file-input" className="dropzone-title">
+                  {isDragging ? 'Drop audio clip here' : 'Choose a file or drag and drop'}
+                </label>
+                <span className="dropzone-hint">Max size {formatBytes(MAX_UPLOAD_BYTES)}</span>
+                <input
+                  ref={fileInputRef}
+                  id="audio-file-input"
+                  type="file"
+                  accept={ALLOWED_AUDIO_ACCEPT}
+                  disabled={inputsDisabled}
+                  onChange={handleFileChange}
+                  className="file-input-hidden"
+                />
+              </div>
+            </div>
+
+            <div className="format-pills" aria-label="Supported audio formats">
+              {SUPPORTED_FORMATS.map((fmt) => (
+                <span key={fmt} className="format-pill">
+                  {fmt}
+                </span>
+              ))}
+            </div>
           </div>
 
           <div className="input-card">
-            <h3>Record from microphone</h3>
-            <p className="small muted">
-              Stops automatically at 10.0 seconds. Uses your browser&apos;s supported audio codec.
-            </p>
+            <div className="stack-sm">
+              <div className="input-card-head">
+                <span className="input-card-icon">
+                  <MicIcon size={17} />
+                </span>
+                <h3>Record from microphone</h3>
+              </div>
+
+              <div className={isRecording ? 'recorder-box recorder-box-active' : 'recorder-box'}>
+                <div className="recorder-meter-row">
+                  <span className="recorder-clock tabular">
+                    {(recordElapsedMs / 1000).toFixed(1)}s{' '}
+                    <span className="xs" style={{ color: '#94a3b8' }}>
+                      / 10.0s
+                    </span>
+                  </span>
+                  <AudioLevelMeter
+                    analyser={analyserNode}
+                    active={isRecording}
+                    variant="recording"
+                    barCount={8}
+                  />
+                </div>
+                <ProgressBar
+                  value={recordPct}
+                  tone={isRecording ? 'danger' : 'accent'}
+                />
+              </div>
+            </div>
+
             <div className="button-row">
               {!isRecording ? (
-                <button
-                  type="button"
-                  className="btn btn-secondary"
+                <Button
+                  variant="secondary"
+                  icon={<MicIcon size={15} />}
                   onClick={startRecording}
                   disabled={isAnalyzing || isRequestingMic}
                 >
-                  Record clip
-                </button>
+                  {isRequestingMic ? 'Requesting mic…' : 'Record clip'}
+                </Button>
               ) : (
-                <button type="button" className="btn btn-danger" onClick={stopRecording}>
-                  Stop recording ({(recordElapsedMs / 1000).toFixed(1)}s / 10.0s)
-                </button>
+                <Button
+                  variant="danger"
+                  icon={<span className="status-dot status-dot-pulse" aria-hidden="true" />}
+                  onClick={stopRecording}
+                >
+                  Stop recording
+                </Button>
               )}
             </div>
           </div>
         </div>
 
         {captureError ? (
-          <div className="notice notice-error" role="alert">
+          <Notice tone="error" role="alert">
             {captureError}
-          </div>
+          </Notice>
         ) : null}
 
         {selected ? (
           <div className="selection-box" aria-live="polite">
-            <div className="selection-meta">
-              <div>
-                <strong>
-                  {selected.source === 'recording' ? 'Microphone recording' : 'Selected file'}:
-                </strong>{' '}
-                <span className="mono">{selected.filename}</span>
+            <div className="selection-top">
+              <div className="selection-meta">
+                <div className="selection-title-row">
+                  <StatusBadge tone="neutral">
+                    {selected.source === 'recording' ? 'Microphone clip' : 'Uploaded file'}
+                  </StatusBadge>
+                  <strong className="mono small">{selected.filename}</strong>
+                </div>
+                <div className="xs muted mono">
+                  {formatBytes(selected.blob.size)} · {selected.mimeType}
+                </div>
               </div>
-              <div className="small muted mono">
-                {formatBytes(selected.blob.size)} · {selected.mimeType}
+
+              <div className="button-row">
+                <Button
+                  variant="primary"
+                  loading={isAnalyzing}
+                  onClick={handleAnalyze}
+                  disabled={inputsDisabled}
+                >
+                  {isAnalyzing ? 'Analyzing…' : 'Analyze clip'}
+                </Button>
+                <Button
+                  variant="ghost"
+                  onClick={handleClearSelection}
+                  disabled={inputsDisabled}
+                >
+                  Clear
+                </Button>
               </div>
             </div>
 
-            <audio controls src={selected.previewUrl} className="audio-preview">
-              Your browser does not support audio playback.
-            </audio>
-
-            <div className="button-row">
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={handleAnalyze}
-                disabled={isRecording || isAnalyzing || isRequestingMic}
-                aria-busy={isAnalyzing}
-              >
-                {isAnalyzing ? 'Analyzing…' : 'Analyze'}
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={handleClearSelection}
-                disabled={isRecording || isAnalyzing || isRequestingMic}
-              >
-                Clear selection
-              </button>
+            <div className="audio-shell">
+              <audio controls src={selected.previewUrl} className="audio-preview">
+                Your browser does not support audio playback.
+              </audio>
             </div>
           </div>
         ) : (
-          <p className="small muted">
-            Select a file or record a short clip to preview it and enable analysis.
-          </p>
+          <EmptyState
+            title="No clip selected"
+            description="Choose an audio file or record up to 10 seconds to preview playback and enable analysis."
+          />
         )}
 
         {isAnalyzing ? (
-          <div className="notice notice-info" role="status" aria-live="polite">
+          <Notice tone="info" role="status" live="polite">
             Submitting audio to <code>POST /analyze</code> and running voice attribute inference…
-          </div>
+          </Notice>
         ) : null}
 
         {errorMessage ? (
-          <div className="notice notice-error" role="alert">
-            <div>
-              <strong>Analysis error:</strong> {errorMessage}
-            </div>
-            {selected && !isRecording && !isAnalyzing ? (
-              <div className="notice-actions">
-                <button type="button" className="btn btn-secondary btn-sm" onClick={handleAnalyze}>
+          <Notice
+            tone="error"
+            role="alert"
+            actions={
+              selected && !isRecording && !isAnalyzing ? (
+                <Button variant="secondary" size="sm" onClick={handleAnalyze}>
                   Retry with current selection
-                </button>
-              </div>
-            ) : null}
-          </div>
+                </Button>
+              ) : undefined
+            }
+          >
+            <strong>Analysis error:</strong> {errorMessage}
+          </Notice>
         ) : null}
-      </section>
+      </Panel>
 
-      <Estimates result={result} heading="Clip estimates" />
+      <Estimates result={result} heading="Clip estimates" isLoading={isAnalyzing} />
     </div>
   );
 }
