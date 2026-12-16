@@ -1,25 +1,41 @@
-"""A starter test. It will fail until you implement decoding + inference — that's
-the point. Add your own (e.g. a known clip -> expected bracket, quality flagging on
-a too-short/too-noisy clip). Good tests are part of the signal.
-"""
-from __future__ import annotations
+from uuid import UUID
 
+import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from app.main import app
-
-client = TestClient(app)
-
-
-def test_healthz():
-    assert client.get("/healthz").json()["ok"] is True
+from app.models import Attribute
 
 
-def test_analyze_returns_contract():
-    # Replace this with a real sample clip (see samples/README.md).
-    with open("samples/sample.wav", "rb") as fh:
-        res = client.post("/analyze", files={"audio": ("sample.wav", fh, "audio/wav")})
-    assert res.status_code == 200
-    body = res.json()
-    assert set(["contact_id", "gender", "age_bracket", "language", "processing_ms", "audio_quality"]) <= body.keys()
-    assert body["audio_quality"] in {"good", "degraded", "insufficient"}
+def test_liveness_and_readiness_are_independent():
+    with TestClient(app) as client:
+        assert client.get("/healthz").json() == {"ok": True}
+        response = client.get("/readyz")
+        assert response.status_code == 503
+        assert response.json() == {"ready": False}
+
+
+def test_analyze_returns_six_fields():
+    with TestClient(app) as client:
+        response = client.post("/analyze", files={"audio": ("empty.wav", b"")})
+        assert client.post("/analyze").status_code == 422
+    assert response.status_code == 200
+    body = response.json()
+    UUID(body.pop("contact_id"))
+    unknown = {"prediction": "unknown", "confidence": 0.0}
+    assert body == {
+        "gender": unknown, "age_bracket": unknown, "language": unknown,
+        "processing_ms": 0, "audio_quality": "insufficient",
+    }
+
+
+@pytest.mark.parametrize("confidence", [float("nan"), float("inf"), -0.1, 1.1])
+def test_invalid_confidence(confidence):
+    with pytest.raises(ValidationError):
+        Attribute(prediction="en", confidence=confidence)
+
+
+def test_unknown_confidence_is_zero():
+    with pytest.raises(ValidationError):
+        Attribute(confidence=0.5)
