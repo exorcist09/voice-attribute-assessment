@@ -1,0 +1,13 @@
+*
+!app/
+!app/**
+!scripts/
+!scripts/**
+!tests/
+!tests/**
+!pytest.ini
+!requirements.txt
+!requirements-models.txt
+!Dockerfile
+**/__pycache__
+**/*.pyc

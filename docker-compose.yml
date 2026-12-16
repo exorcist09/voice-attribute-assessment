@@ -2,8 +2,24 @@ services:
   api:
     build: .
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     environment:
-      - PYTHONUNBUFFERED=1
-    # Model weights should download at build/first-run from public sources — no
-    # private registries or secrets. Add a volume here if you want to cache them.
+      MODEL_THREADS: ${MODEL_THREADS:-2}
+      REPORT_PATH: /reports/evaluation.json
+    volumes:
+      - models:/models
+      - ./reports:/reports:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+    ulimits:
+      core: 0
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      start_period: 5m
+      retries: 5
+
+volumes:
+  models:

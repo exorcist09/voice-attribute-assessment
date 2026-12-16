@@ -1,5 +1,7 @@
 fastapi==0.116.1
+starlette==0.47.3
 uvicorn[standard]==0.32.1
+websockets==15.0.1
 python-multipart==0.0.22
 pydantic==2.10.3
 numpy==2.2.6
