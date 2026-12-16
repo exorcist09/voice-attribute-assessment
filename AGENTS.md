@@ -4,7 +4,7 @@
 
 - Deliver voice-based estimates for `gender`, `age_bracket`, and `language` using public pretrained weights. The [assessment brief](README.md) asks for one attribute and offers a second as a bonus. This project targets all three by choice.
 - Preserve the `POST /analyze` multipart field `audio` and the six existing response fields. Use the [low-level design](docs/LOW_LEVEL_DESIGN.md) for labels and error behavior. Unknown predictions use confidence `0.0`.
-- Use FastAPI and a same-origin page in HTML, CSS and vanilla JavaScript. Serve both from the same Compose service. Keep `/healthz` compatible with the starter and use `/readyz` for model readiness.
+- Use FastAPI and a Next.js App Router frontend in TypeScript. Serve the frontend's static export and the API from the same Compose service. Use [step_frontend.md](step_frontend.md) for the frontend handoff. Keep `/healthz` compatible with the starter and use `/readyz` for model readiness.
 
 ## Start here
 

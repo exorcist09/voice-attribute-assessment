@@ -10,15 +10,11 @@ from uuid import uuid4
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
-from fastapi.staticfiles import StaticFiles
 
 from app.intake import RETRY, UploadIntake
 from app.models import AnalyzeResponse
 from app.service import LOG, AnalysisPool, Analyzer, Busy, Deadline, Settings
 from app.streaming import router as stream_router
-
-STATIC = Path(__file__).with_name("static")
-
 
 def create_app(settings: Settings | None = None, load_analyzer: Callable = Analyzer.load) -> FastAPI:
     settings = settings or Settings.from_env()
@@ -51,7 +47,6 @@ def create_app(settings: Settings | None = None, load_analyzer: Callable = Analy
     application.state.settings = settings
     application.state.streams = 0
     application.include_router(stream_router)
-    application.mount("/assets", StaticFiles(directory=STATIC), name="assets")
     application.add_middleware(UploadIntake, capacity=settings.workers + settings.queue,
                                timeout=settings.upload_timeout)
 

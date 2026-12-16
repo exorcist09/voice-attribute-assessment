@@ -23,7 +23,7 @@ flowchart LR
 
 | Component | Responsibility |
 | --- | --- |
-| Browser | Record with MediaRecorder or upload a file for one-shot analysis. Stream PCM16 with an AudioWorklet for live estimates. Show aggregate reports on the evaluation page. |
+| Browser | The Next.js App Router frontend uses TypeScript. Its static export provides MediaRecorder and file upload for one-shot analysis, PCM16 streaming through an AudioWorklet, and an aggregate evaluation page. |
 | API layer | Bound input and concurrency, dispatch blocking work, map outcomes to HTTP and record anonymous stage timings. Expose health and readiness. |
 | Media and quality | Decode from memory, resample once, find speech and characterize noise and clipping. Give both models a bounded contiguous speech window. |
 | Inference | Keep one warm age/gender runner and one language runner per process. Compute per-field confidence and abstention independently. |

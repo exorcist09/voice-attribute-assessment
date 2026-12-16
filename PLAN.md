@@ -40,7 +40,7 @@ No manual model downloads, database setup, or additional infrastructure should b
 - Return confidence scores and audio quality information.
 - Handle silence, background noise, short recordings, and invalid audio.
 - Return `unknown` when the prediction is unreliable.
-- Provide simple same-origin upload, streaming, and evaluation pages.
+- Provide same-origin Next.js and TypeScript pages for upload, streaming, and evaluation.
 - Include an evaluation harness to measure model performance.
 - Include useful logs and processing-time measurements.
 
@@ -447,9 +447,9 @@ Do not force every recording into a gender, age, or language category.
 
 ---
 
-## 8. Browser Interface
+## 8. Next.js App Router Frontend
 
-Build a simple interface in HTML, CSS, and vanilla JavaScript.
+Build the frontend with the Next.js App Router and TypeScript. Serve its static export through FastAPI from the same origin as the REST and WebSocket endpoints. See the [implementation handoff](step_frontend.md).
 
 Avoid spending time on unnecessary design complexity.
 
@@ -604,7 +604,7 @@ Keep observability lightweight. Do not introduce Prometheus, Grafana, or a separ
 
 ## 11. Docker and Deployment
 
-`docker compose up --build` starts one FastAPI service with the REST API, WebSocket route, and static pages on port 8000. The startup command downloads checksummed public artifacts into a persistent model volume, then starts the server. The models warm in the background and Compose checks `GET /readyz`. Run with an unprivileged user, a read-only image filesystem, and tmpfs for temporary multipart spooling.
+`docker compose up --build` starts one FastAPI service with the REST API and WebSocket route on port 8000. The frontend handoff adds a Next.js static export to that service. The startup command downloads checksummed public artifacts into a persistent model volume, then starts the server. The models warm in the background and Compose checks `GET /readyz`. Run with an unprivileged user, a read-only image filesystem, and tmpfs for temporary multipart spooling.
 
 ### Expected startup
 
@@ -618,7 +618,8 @@ Open [the API documentation](http://localhost:8000/docs). See the [runbook](docs
 
 ## 12. Repository Structure
 
-- `app/` contains routes, decoding, inference, service admission, and the static UI.
+- `app/` contains routes, decoding, inference, and service admission.
+- `frontend/` contains the Next.js and TypeScript scaffold.
 - `scripts/` contains model preparation, benchmark, and evaluation commands.
 - `tests/` contains deterministic and opt-in real-model tests.
 - `docs/` records the design, runbook, and measurements.
@@ -740,7 +741,7 @@ Implement in the following order.
 
 **Deliverable:** Entire application starts with one command.
 
-### Milestone 7 — Same-Origin Browser UI
+### Milestone 7 — Next.js and TypeScript Frontend
 
 - Build upload and recording UI.
 - Connect REST endpoint.

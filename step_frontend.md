@@ -1,25 +1,32 @@
-# Frontend implementation handoff
+# Next.js and TypeScript frontend handoff
 
-OpenCode, implement the three browser pages below against the existing FastAPI service. Read [AGENTS.md](AGENTS.md) and the [API and streaming contract](docs/LOW_LEVEL_DESIGN.md) first. Use HTML, CSS, and vanilla JavaScript with the existing Compose service and the FastAPI `/assets` mount. The frontend has no package installs or build step.
+OpenCode, implement the three browser pages below in the `frontend/` Next.js App Router scaffold. Write components, hooks, and API client code in TypeScript. Read [AGENTS.md](AGENTS.md) and the [API and streaming contract](docs/LOW_LEVEL_DESIGN.md) first. Start from the pinned dependencies in `frontend/package.json` and the checked-in Next.js and TypeScript configuration.
 
 ## File layout
 
-Create these files in the existing scaffold. One HTML document can serve all three page routes. Use ES modules to keep each page's behavior separate.
+Create these files in the scaffold. Use a shared root layout for navigation and a shared component for estimates. Keep browser APIs in Client Components and their hooks. Use typed REST responses and a discriminated union for WebSocket messages.
 
 ```text
-app/static/
-  index.html
-  css/
-    style.css
-  js/
-    app.js
-    clip.js
-    live.js
-    pcm-worklet.js
-    evaluation.js
+frontend/
+  app/
+    layout.tsx
+    globals.css
+    page.tsx
+    live/page.tsx
+    evaluation/page.tsx
+  components/
+    clip-analyzer.tsx
+    live-analyzer.tsx
+    evaluation-report.tsx
+    estimates.tsx
+  lib/
+    api.ts
+    contracts.ts
+  worklets/
+    pcm-worklet.ts
 ```
 
-In `app/main.py`, add `GET /`, `GET /live`, and `GET /evaluation` to serve `app/static/index.html`. Use `/assets/css/style.css` and `/assets/js/app.js` for the stylesheet and entry module. Keep `/evaluation/report.json` and all existing REST, WebSocket, liveness, and readiness behavior intact. Navigation should work when loading each URL directly or refreshing it.
+Use `next build` to export the pages into `frontend/out/`. The supplied configuration uses directory index files for clean URLs. Keep data fetches in the browser so the build works without a running API or model weights. Use relative REST and report URLs. In production, copy the export into the FastAPI image with a Node build stage and mount it at `/` with `StaticFiles(html=True)` **after** all API routes in `create_app()`. Keep the API-only app importable when an export is missing. Update `.dockerignore` to include the frontend sources and exclude `node_modules`, `.next`, and `out`. Verify direct navigation and browser refresh on all three routes. [Next.js static export guide](https://nextjs.org/docs/app/guides/static-exports) · [Trailing slash configuration](https://nextjs.org/docs/app/api-reference/config/next-config-js/trailingSlash)
 
 ## Clip analysis at `/`
 
@@ -33,19 +40,19 @@ In `app/main.py`, add `GET /`, `GET /live`, and `GET /evaluation` to serve `app/
 
 - Provide start and stop controls, connection status, elapsed audio duration, and progressive and final estimates using the same result layout as clip analysis.
 - Derive a same-origin `ws:` or `wss:` URL for `/websocket/analyze` from the page origin. Send `{"type":"start","sample_rate":16000,"channels":1,"encoding":"pcm_s16le"}` and wait for `started` before sending audio.
-- Use an `AudioWorklet` to produce mono PCM16 little-endian samples at 16 kHz. Account for the actual browser audio context sample rate. Send short binary chunks, for example 100 ms. Each frame must be an even number of bytes and at most one second long. Monitor `WebSocket.bufferedAmount` and fail recoverably if the backlog grows beyond a fixed bound.
+- Use an `AudioWorklet` to produce mono PCM16 little-endian samples at 16 kHz. Keep the source in `worklets/pcm-worklet.ts` and add a prebuild step that emits the standalone browser module at `public/pcm-worklet.js`. Account for the actual audio context sample rate. Send short binary chunks, for example 100 ms. Each frame must be an even number of bytes and at most one second long. Monitor `WebSocket.bufferedAmount` and fail recoverably if the backlog grows beyond a fixed bound.
 - On Stop, flush queued microphone samples, send `{"type":"stop"}`, and wait for `final`. Handle `progress`, `retry`, `error`, and disconnects. The server limits sessions to 60 seconds by default. Stop capture early enough to allow final inference and handle the connection closing during that wait.
 - Release tracks, worklet nodes, audio context, timers, and the socket when the session finishes or fails, and when the user navigates away. Keep microphone access on an explicit user action. Localhost and HTTPS are the supported browser recording contexts.
 
 ## Evaluation at `/evaluation`
 
-- Fetch `GET /evaluation/report.json`. A `404` means the report has not been generated. Show a clear empty state and a link to the runbook or instructions for generating the report. Handle an unreadable response as a recoverable error.
+- Fetch `GET /evaluation/report.json` from the browser. For a `404`, show an empty state with instructions for generating the report. Handle an unreadable response as a recoverable error.
 - Use the evaluator's JSON fields. Show `dataset`, `clip_count`, and each attribute's labeled count, answered count, coverage, accepted accuracy, macro F1, ECE, and Brier score. Show age MAE with the exact-age sample count when available. Show the confusion matrices and the mean, p50, and p95 from `latency_ms`. Render `null` as unavailable and preserve measured zeros.
 - The [runbook](docs/RUNBOOK.md) explains how to generate the aggregate report; [the evaluator](scripts/evaluate.py) defines its shape. Display only the generated measurements.
 
 ## Acceptance checks
 
 - Use semantic controls, keyboard navigation, visible focus, readable status announcements, and a responsive layout that fits a narrow phone viewport. Use local assets and keep audio, predictions, and filenames out of browser persistence and telemetry.
-- Run `python -m pytest -q -m "not models"`. Start the service with `docker compose up --build` and wait for `/readyz` before browser smoke tests.
+- Run `npm --prefix frontend ci`, `npm --prefix frontend run typecheck`, `npm --prefix frontend run build`, and `python -m pytest -q -m "not models"`. For end-to-end checks, run `docker compose up --build` and wait for `/readyz` before opening the exported frontend at `http://localhost:8000`.
 - Upload a WAV and an MP3, record an actual clip with `MediaRecorder`, and verify each path submits `audio` to the same API. Try silence, corrupt data, an oversized upload, a busy service, and denied microphone permission.
 - Exercise live progress and final results, then close or navigate away during recording. Confirm the microphone is released on all paths and object URLs are revoked after replacement. Check evaluation with a generated report and with the report absent.

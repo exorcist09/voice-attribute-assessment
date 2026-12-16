@@ -11,3 +11,9 @@ datasets/
 reports/*.json
 samples/*
 !samples/README.md
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/next-env.d.ts
+frontend/*.tsbuildinfo
+frontend/public/pcm-worklet.js

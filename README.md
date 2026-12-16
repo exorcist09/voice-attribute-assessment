@@ -2,7 +2,7 @@
 
 Thanks for taking the time. This is a **hands-on, AI-assisted build**.
 
-This submission estimates gender, adult age bracket, and spoken language from an audio upload or a PCM stream. FastAPI serves the API from one CPU-only Compose service using local audEERING, SpeechBrain, and Silero weights. The browser interface has a [frontend scaffold and implementation handoff](step_frontend.md).
+This submission estimates gender, adult age bracket, and spoken language from an audio upload or a PCM stream. FastAPI serves the API from one CPU-only Compose service using local audEERING, SpeechBrain, and Silero weights. OpenCode has a [Next.js and TypeScript frontend scaffold and implementation handoff](step_frontend.md).
 
 ```bash
 docker compose up --build
