@@ -1,4 +1,5 @@
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 import threading
 from time import perf_counter, sleep
 from uuid import uuid4
@@ -9,14 +10,17 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
+from starlette.datastructures import UploadFile
 
 from app.inference import Predictor
 from app.intake import BODY_LIMIT
-from app.main import app, create_app
-from app.models import Attribute
+from app.main import create_app
+from app.models import AnalyzeResponse, Attribute
 from app.service import AnalysisPool, Analyzer, Busy, Deadline, Settings
 from tests.test_audio import Detector, encoded
 from tests.test_inference import Broken
+
+app = create_app(load_analyzer=lambda _: None)
 
 
 class Language:
@@ -27,7 +31,8 @@ class Language:
 
 
 def await_ready(client):
-    for _ in range(100):
+    deadline = perf_counter() + 5
+    while perf_counter() < deadline:
         if client.get("/readyz").is_success:
             return
         sleep(0.01)
@@ -122,6 +127,45 @@ def test_deadline_does_not_release_a_running_worker():
             await pool.close()
 
     asyncio.run(exercise())
+
+
+def test_real_route_rejects_overload_while_liveness_remains_available():
+    entered = threading.Event()
+    release = threading.Event()
+
+    class Blocking:
+        def analyze(self, source, contact_id, started, deadline):
+            entered.set()
+            assert release.wait(5)
+            return AnalyzeResponse(contact_id=contact_id)
+
+    with TestClient(create_app(Settings(queue=0), lambda _: Blocking())) as client, ThreadPoolExecutor(1) as worker:
+        await_ready(client)
+        first = worker.submit(client.post, "/analyze", files={"audio": ("x.wav", b"")})
+        try:
+            assert entered.wait(5)
+            assert client.get("/healthz").is_success
+            response = client.post("/analyze", files={"audio": ("x.wav", b"")})
+            assert response.status_code == 503
+            assert response.headers["retry-after"] == "1"
+        finally:
+            release.set()
+        assert first.result(timeout=5).status_code == 200
+
+
+def test_large_multipart_spool_is_closed(stub_client, monkeypatch):
+    closed = []
+    original = UploadFile.close
+
+    async def track_close(upload):
+        rolled_to_disk = getattr(upload.file, "_rolled", False)
+        await original(upload)
+        closed.append((rolled_to_disk, upload.file.closed))
+
+    monkeypatch.setattr(UploadFile, "close", track_close)
+    response = stub_client.post("/analyze", files={"audio": ("test.wav", b"x" * (1024 * 1024 + 1))})
+    assert response.status_code == 200
+    assert closed and all(item == (True, True) for item in closed)
 
 
 @pytest.mark.parametrize("confidence", [float("nan"), float("inf"), -0.1, 1.1])

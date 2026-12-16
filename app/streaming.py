@@ -88,40 +88,61 @@ async def analyze_session(websocket: WebSocket) -> None:
     audio = bytearray()
     total = 0
     previous = 0
-    last_result = None
-    while True:
-        message = await websocket.receive()
-        chunk = message.get("bytes")
-        final = chunk is None
-        if not final:
-            if not chunk or len(chunk) % 2 or len(chunk) > BYTES_PER_SECOND:
-                raise ProtocolError("Send even-length PCM16 frames of at most one second")
-            audio.extend(chunk)
-            if len(audio) > BUFFER_LIMIT:
-                del audio[:len(audio) - BUFFER_LIMIT]
-            total += len(chunk)
-            if total - previous < PROGRESS_INTERVAL:
-                continue
-        elif control(message) != {"type": "stop"}:
-            raise ProtocolError("Expected a stop message or a PCM16 frame")
+    pending = None
+    last = None
 
-        if not final or total != previous or last_result is None:
-            previous = total
-            samples = np.frombuffer(audio, dtype="<i2").astype(np.float32) / 32768.0
-            try:
-                last_result = await app.state.pool.run(
-                    app.state.analyzer, Audio(samples, TARGET_SR, "pcm_s16le"), contact_id, perf_counter(),
-                )
-            except (Busy, Deadline):
-                if final:
-                    raise
-                last_result = None
-                await websocket.send_json({"type": "retry", "detail": "Analysis capacity is busy"})
-                continue
-        await websocket.send_json({
-            "type": "final" if final else "progress", "audio_seconds": total / BYTES_PER_SECOND,
-            **last_result.model_dump(mode="json"),
-        })
-        if final:
-            await websocket.close(code=1000)
-            return
+    def analyze_latest():
+        samples = np.frombuffer(audio, dtype="<i2").astype(np.float32) / 32768.0
+        return app.state.pool.run(
+            app.state.analyzer, Audio(samples, TARGET_SR, "pcm_s16le"), contact_id, perf_counter(),
+        )
+
+    async def complete_progress():
+        try:
+            return await pending
+        except (Busy, Deadline):
+            return None
+
+    async def send_result(result, event: str, size: int) -> None:
+        await websocket.send_json({"type": event, "audio_seconds": size / BYTES_PER_SECOND,
+                                   **result.model_dump(mode="json")})
+
+    receive = asyncio.create_task(websocket.receive())
+    try:
+        while True:
+            tasks = [receive, pending] if pending is not None else [receive]
+            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            if receive in done:
+                message = receive.result()
+                chunk = message.get("bytes")
+                if chunk is None:
+                    if control(message) != {"type": "stop"}:
+                        raise ProtocolError("Expected a stop message or a PCM16 frame")
+                    if pending is not None:
+                        last = await complete_progress()
+                    final = last if total == previous and last is not None else await analyze_latest()
+                    await send_result(final, "final", total)
+                    await websocket.close(code=1000)
+                    return
+                if not chunk or len(chunk) % 2 or len(chunk) > BYTES_PER_SECOND:
+                    raise ProtocolError("Send even-length PCM16 frames of at most one second")
+                audio.extend(chunk)
+                if len(audio) > BUFFER_LIMIT:
+                    del audio[:len(audio) - BUFFER_LIMIT]
+                total += len(chunk)
+                receive = asyncio.create_task(websocket.receive())
+            if pending in done:
+                last = await complete_progress()
+                pending = None
+                if last is None:
+                    await websocket.send_json({"type": "retry", "detail": "Analysis capacity is busy"})
+                else:
+                    await send_result(last, "progress", previous)
+            if pending is None and total - previous >= PROGRESS_INTERVAL:
+                previous = total
+                pending = asyncio.create_task(analyze_latest())
+    finally:
+        tasks = [receive, pending] if pending is not None else [receive]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
