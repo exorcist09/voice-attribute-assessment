@@ -5,10 +5,10 @@ This Dialflo assessment submission estimates three attributes from speech on a l
 ## Start and try it
 
 ```bash
-docker compose up --build -d --wait
+docker compose up --build
 ```
 
-Open [http://localhost:8000](http://localhost:8000/). Docker builds the Next.js frontend and FastAPI backend together. The first start downloads about 420 MB of public model weights, verifies their checksums, and warms up the models. The `models` volume keeps the verified files for future starts.
+Open [http://localhost:8000](http://localhost:8000/) once [`/readyz`](http://localhost:8000/readyz) reports `{"ready":true}`. Docker builds the Next.js frontend and FastAPI backend together. The first start downloads about 420 MB of public model weights, verifies their checksums, and warms up the models. The `models` volume keeps the verified files for future starts.
 
 | Page | What to test |
 | --- | --- |
@@ -18,7 +18,7 @@ Open [http://localhost:8000](http://localhost:8000/). Docker builds the Next.js 
 
 Try recording a few seconds of silence. Clip analysis should report `insufficient` quality and three unknown attributes. Microphone capture requires browser permission and a secure context such as localhost or HTTPS.
 
-Use `docker compose logs -f api` to watch startup and `docker compose down` to stop the service. The default port is bound to loopback.
+Compose shows the logs in this terminal. Press Ctrl+C to stop it. For background mode, use `docker compose up --build -d` and stop it later with `docker compose down`. The default port is bound to loopback.
 
 ## How it works
 
@@ -62,7 +62,7 @@ Silence, corrupt audio, and insufficient speech return `200` with `insufficient`
 
 Try the HTTP API in [Swagger UI](http://localhost:8000/docs). See the [API and streaming contract](docs/LOW_LEVEL_DESIGN.md) for the WebSocket handshake and message formats.
 
-## Verification and measured results
+## Verification
 
 The integrated build passed 44 deterministic backend tests, frontend type checking, and a Chrome smoke test with a simulated microphone. The browser check covered WAV and MP3 uploads, corrupt input, recording, denied permissions, live progress and final results, cleanup, and the evaluation page.
 
@@ -71,6 +71,16 @@ docker compose exec api python -m pytest -q -m "not models" -p no:cacheprovider
 docker compose exec api python -m scripts.prepare_models --smoke-fixture
 docker compose exec api python -m pytest -q -m models -p no:cacheprovider
 ```
+
+## Evaluation and benchmarks
+
+Startup makes an existing report available at [Evaluation](http://localhost:8000/evaluation/). Run the evaluator separately to create or refresh it. After [preparing the FLEURS and VCTK datasets](docs/RUNBOOK.md#evaluation), run this from the repository root in PowerShell:
+
+```powershell
+docker compose run --rm -T -v "${PWD}/datasets:/datasets:ro" -v "${PWD}/reports:/output" api python -m scripts.evaluate /datasets/fleurs/manifest.csv /datasets/vctk/manifest.csv --dataset "FLEURS and VCTK pilot" --variants --out /output/evaluation.json
+```
+
+This writes `reports/evaluation.json`. Refresh the page to see the new report. The evaluator runs the local models on labeled audio and computes coverage and accuracy. The benchmark script measures latency separately.
 
 The labeled pilot evaluated 32 source clips from FLEURS and VCTK, or 96 inputs including noisy and narrowband variants. Coverage counts how often the service answered. Accuracy here is calculated over the answered inputs.
 
