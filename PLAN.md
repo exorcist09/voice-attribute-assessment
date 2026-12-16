@@ -1,6 +1,6 @@
 # Voice Attribute Inference Service — Implementation Plan
 
-The implementation follows [AGENTS.md](AGENTS.md) and the [low-level design](docs/LOW_LEVEL_DESIGN.md) for the deployment and API contract. The [frontend handoff](step_frontend.md) covers the upload, live, and evaluation pages for OpenCode. Use `/healthz` and `/readyz` for liveness and readiness. Published results and milestone verification are tracked in [tasks/todo.md](tasks/todo.md).
+The implementation follows [AGENTS.md](AGENTS.md) and the [low-level design](docs/LOW_LEVEL_DESIGN.md) for the deployment and API contract. The Next.js UI supports clip analysis, live streaming, and evaluation. Use `/healthz` and `/readyz` for liveness and readiness. See the [runbook](docs/RUNBOOK.md) for verification steps and [results](docs/RESULTS.md) for measured performance.
 
 ## 1. Project Objective
 
@@ -449,7 +449,7 @@ Do not force every recording into a gender, age, or language category.
 
 ## 8. Next.js App Router Frontend
 
-Build the frontend with the Next.js App Router and TypeScript. Serve its static export through FastAPI from the same origin as the REST and WebSocket endpoints. See the [implementation handoff](step_frontend.md).
+The frontend uses the Next.js App Router and TypeScript. FastAPI serves its static export from the same origin as the REST and WebSocket endpoints. See the [browser verification steps](docs/RUNBOOK.md#start-the-service).
 
 Avoid spending time on unnecessary design complexity.
 
@@ -604,7 +604,7 @@ Keep observability lightweight. Do not introduce Prometheus, Grafana, or a separ
 
 ## 11. Docker and Deployment
 
-`docker compose up --build` starts one FastAPI service on port 8000. When the Next.js pages are in place, the Docker build bundles their static export into the service alongside the REST API and WebSocket route. The startup command downloads checksummed public artifacts into a persistent model volume, then starts the server. The models warm in the background and Compose checks `GET /readyz`. Run with an unprivileged user, a read-only image filesystem, and tmpfs for temporary multipart spooling.
+`docker compose up --build` starts one FastAPI service on port 8000. The Docker build bundles the Next.js static export into the service alongside the REST API and WebSocket route. The startup command downloads checksummed public artifacts into a persistent model volume, then starts the server. The models warm in the background and Compose checks `GET /readyz`. The service runs as an unprivileged user with a read-only image filesystem and tmpfs for temporary multipart spooling.
 
 ### Expected startup
 
@@ -619,7 +619,7 @@ Open [the API documentation](http://localhost:8000/docs). See the [runbook](docs
 ## 12. Repository Structure
 
 - `app/` contains routes, decoding, inference, and service admission.
-- `frontend/` contains the Next.js and TypeScript scaffold.
+- `frontend/` contains the Next.js and TypeScript UI for uploads, recording, live streaming, and evaluation.
 - `scripts/` contains model preparation, benchmark, and evaluation commands.
 - `tests/` contains deterministic and opt-in real-model tests.
 - `docs/` records the design, runbook, and measurements.
@@ -839,22 +839,24 @@ After each milestone:
 
 The project is complete when:
 
-- [ ] `docker-compose up --build` starts the application.
-- [ ] Models download automatically and are cached.
-- [ ] `POST /analyze` returns gender, age bracket, and language.
-- [ ] `WS /websocket/analyze` supports live audio streaming.
-- [ ] Both endpoints use the same analyzer pipeline.
-- [ ] Confidence and unknown handling work.
-- [ ] Audio quality is assessed.
-- [ ] Audio is not persisted.
-- [ ] The browser UI supports upload, recording, and live streaming.
-- [ ] Evaluation harness produces real metrics.
-- [ ] Latency is benchmarked and documented.
-- [ ] Tests pass.
-- [ ] Response matches the original assessment API contract exactly.
-- [ ] contact_id is included in every final response.
-- [ ] All three attributes are returned, including unknown values.
-- [ ] Attribute objects use prediction and confidence fields.
-- [ ] README explains setup, architecture, API usage, and limitations.
+- [x] `docker compose up --build` starts the application.
+- [x] Models download automatically and are cached.
+- [x] `POST /analyze` returns gender, age bracket, and language.
+- [x] `WS /websocket/analyze` supports live audio streaming.
+- [x] Both endpoints use the same analyzer pipeline.
+- [x] Confidence and unknown handling work.
+- [x] Audio quality is assessed.
+- [x] Caller audio is request-scoped in memory or temporary upload storage.
+- [x] The browser UI supports upload, recording, and live streaming.
+- [x] Evaluation harness produces real metrics.
+- [x] Latency is benchmarked and documented.
+- [x] Tests pass.
+- [x] Response preserves the original assessment API contract.
+- [x] `contact_id` is included in every final response.
+- [x] All three attributes are returned, including unknown values.
+- [x] Attribute objects use `prediction` and `confidence` fields.
+- [x] README explains setup, architecture, API usage, and limitations.
+
+The feature milestones are implemented. The 500 ms warm HTTP target remains open on the measured CPU. The benchmark sample sizes, measured latency, and evaluation coverage are in [RESULTS.md](docs/RESULTS.md). The published age/gender ONNX baseline is the deployed model. The broader model comparison and quantization experiments remain follow-up work.
 
 **Primary objective: deliver a reliable, measurable voice inference system—not just an API that returns predictions.**

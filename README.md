@@ -1,99 +1,86 @@
-# Caller Attribute Inference — Dialflo Engineering Assessment
+# Caller Attribute Inference
 
-Thanks for taking the time. This is a **hands-on, AI-assisted build**.
+A local, CPU-only speech analysis service that estimates gender, adult age bracket, and spoken language. Upload a clip, record one in the browser, or stream microphone audio for progressive estimates. The app reports audio quality and can return `unknown` independently for each attribute.
 
-This submission estimates gender, adult age bracket, and spoken language from an audio upload or a PCM stream. FastAPI serves the API from one CPU-only Compose service using local audEERING, SpeechBrain, and Silero weights. OpenCode has a [Next.js and TypeScript frontend scaffold and implementation handoff](step_frontend.md).
+## Run the app
 
 ```bash
-docker compose up --build
+docker compose up --build -d --wait
 ```
 
-Open [the API documentation](http://localhost:8000/docs) after the service becomes healthy. Once the Next.js pages are in place, the same command builds and serves them at [http://localhost:8000](http://localhost:8000). On first startup, the container downloads and checksums public model files. The `models` volume keeps them between restarts. The included audEERING checkpoint is licensed for non-commercial use. [Model sources and licenses](docs/decisions/001-public-models.md)
+Open [the app](http://localhost:8000/). The first build installs the frontend and backend dependencies, and the first start downloads about 420 MB of public model artifacts. The `models` volume caches verified weights for later starts. The browser UI and API share port 8000. Use `docker compose logs -f api` to watch model loading and `docker compose down` to stop the service.
 
-| Route | Behavior |
+| Page | What to try |
 | --- | --- |
-| `GET /evaluation/report.json` | Read an aggregate evaluation report when one is available. |
-| `POST /analyze` | Send multipart field `audio` and receive the six-field response below. |
-| `WS /websocket/analyze` | Stream mono 16 kHz signed little-endian PCM16. |
-| `GET /healthz` | Check API liveness. |
-| `GET /readyz` | Check whether the models have warmed up. |
+| [Clip analysis](http://localhost:8000/) | Upload a WAV or MP3, or record up to 10 seconds. Select **Analyze** to see predictions, confidence, quality, and processing time. |
+| [Live stream](http://localhost:8000/live/) | Allow microphone access, start a session, and speak for a few seconds. Stop to get a final estimate. |
+| [Evaluation](http://localhost:8000/evaluation/) | Inspect coverage, accepted accuracy, confusion matrices, and stage timings when `reports/evaluation.json` is available. |
+| [API documentation](http://localhost:8000/docs) | Try the HTTP endpoint or inspect its response schema. |
 
-```bash
-curl -F 'audio=@clip.wav' http://localhost:8000/analyze
+Browser recording requires localhost or HTTPS and microphone permission. The default Compose port is bound to loopback.
+
+## Architecture and inference
+
+The Next.js App Router frontend is written in TypeScript and compiled to a static export during the Docker build. FastAPI serves that export and handles inference in one running container. Browser recordings use MediaRecorder for clip analysis and a PCM16 AudioWorklet for WebSocket streaming.
+
+```mermaid
+flowchart LR
+    U[File or recorded clip] --> HTTP[Multipart upload]
+    M[Live microphone] --> WS[WebSocket PCM16]
+    HTTP --> D[PyAV decode to 16 kHz mono]
+    WS --> W[Bounded rolling PCM window]
+    D --> Q[Shared analyzer and Silero VAD]
+    W --> Q
+    Q --> A[audEERING age and gender]
+    Q --> L[SpeechBrain language]
+    Q --> R[Insufficient speech response]
+    A --> P[Thresholds and attribute estimates]
+    L --> P
 ```
 
-WAV, MP3, WebM/Ogg Opus, AAC/M4A, and FLAC are supported. Silence, corrupt audio, and insufficient speech return `200` with `insufficient` quality and three `unknown` attributes. Missing audio returns `422`. The multipart body limit is 8 MiB. Busy workers, warming models, and analysis deadlines return `503` with `Retry-After`.
+Clip analysis decodes at most 10 seconds. The analyzer applies VAD and selects up to five contiguous seconds of speech for the warmed models. It considers clipping, estimated background noise, and narrowband input when assigning quality. audEERING returns age and gender from one ONNX forward pass. SpeechBrain VoxLingua107 ECAPA returns the language scores. The analyzer runs on one bounded worker and applies attribute-specific abstention thresholds. [Design and model sources](docs/HIGH_LEVEL_DESIGN.md) · [Model revisions and licenses](docs/decisions/001-public-models.md)
 
-The models estimate acoustic characteristics. Gender and age results are uncertain and age coverage depends on how close the estimate falls to a bracket boundary. Language is single-label, so mixed speakers and code-switching can produce uncertain results. Scores are uncalibrated and the service abstains independently for each attribute.
+Audio stays in request memory, the container’s temporary upload spool, or the bounded live buffer. Application logs contain operational timings, codec, and quality. The browser releases microphone tracks and recording previews when their session or page ends.
 
-The service keeps uploads and decoded samples in bounded request memory and uses container tmpfs for the multipart spool. WebSocket audio stays in a bounded memory buffer. Logs contain operational timings, codec, and quality.
+## API
 
-See the [runbook](docs/RUNBOOK.md) for model setup, test commands, and how to reproduce the [measured latency and labeled evaluation](docs/RESULTS.md). The [implementation plan](PLAN.md), [high-level design](docs/HIGH_LEVEL_DESIGN.md), and [API and streaming contract](docs/LOW_LEVEL_DESIGN.md) describe the application. The original assessment brief follows.
+Send multipart field `audio` to `POST /analyze`. Supported formats include WAV, MP3, WebM/Ogg Opus, AAC/M4A, and FLAC.
 
----
-
-## Background
-
-To personalize a voice AI call, our agents need to infer **caller attributes from audio alone**, with no prior data about the contact. Your task is a backend service that takes caller audio and returns an estimated attribute, with a confidence score.
-
-## Your task
-
-**Pick ONE** of these to implement well:
-
-1. **Gender** — `male | female | unknown`
-2. **Age bracket** — `18-30 | 31-45 | 46-60 | 60+ | unknown`
-3. **Language / accent** — best-effort language or accent of the speaker
-
-Build a service around the attribute you chose:
-
-- **Task 1 — Audio ingestion.** Accept audio over HTTP (`multipart` upload is fine). Handle real-world conditions: noisy environments, compressed codecs.
-- **Task 2 — Inference.** Estimate your chosen attribute from the audio. Any approach: a pretrained model, acoustic feature extraction, or a hybrid pipeline. Reason about your choice.
-- **Task 3 — API.** Expose a clean `POST /analyze` returning the contract below, with a confidence score and an `audio_quality` flag. Low-latency enough for real-time calls.
-- **Task 4 — A simple UI.** A small page where someone can **record or upload audio and see the prediction + confidence**. Wire it front-to-back. Keep it minimal — function over polish.
-- **Task 5 — Reliability & ops.** Fail gracefully, add basic logging/timing, and containerize (`docker compose up` should work with only public model weights).
-
-### API contract
-
-`POST /analyze` — multipart audio upload. Return the attribute you implemented; leave the others as `"unknown"`.
+```powershell
+curl.exe -F "audio=@clip.wav" http://localhost:8000/analyze
+```
 
 ```json
 {
-  "contact_id": "uuid",
-  "gender":      { "prediction": "male|female|unknown", "confidence": 0.87 },
-  "age_bracket": { "prediction": "18-30|31-45|46-60|60+|unknown", "confidence": 0.63 },
-  "language":    { "prediction": "en|hi|...|unknown", "confidence": 0.5 },
-  "processing_ms": 142,
-  "audio_quality": "good|degraded|insufficient"
+  "contact_id": "2fc57360-bf67-4e47-9799-dff8129cf414",
+  "gender": {"prediction": "female", "confidence": 0.87},
+  "age_bracket": {"prediction": "unknown", "confidence": 0.0},
+  "language": {"prediction": "en", "confidence": 0.95},
+  "processing_ms": 1250,
+  "audio_quality": "good"
 }
 ```
 
-## Constraints & considerations
+The response above illustrates the contract. Insufficient speech, silence, and corrupt audio return HTTP `200` with `insufficient` quality and three unknown estimates. A missing audio part returns `422`. The total multipart limit is 8 MiB (`413`). Busy workers, unavailable models, and analysis deadlines return `503` with `Retry-After`.
 
-**Time:** up to **6 hours**\
-· **AI:** [Gemini CLI](https://github.com/google-gemini/gemini-cli) routed through a key we give you (see [SETUP.md](https://github.com/digicrowapp/voice-attribute-assessment/blob/main/SETUP.md)).\
-Use it however you'd actually work.
+`WS /websocket/analyze` accepts 16 kHz mono signed little-endian PCM16 and returns progress and final messages. `GET /healthz` checks process liveness. `GET /readyz` checks model readiness. `GET /evaluation/report.json` returns the aggregate report when available. [API and WebSocket protocol](docs/LOW_LEVEL_DESIGN.md)
 
-- **Real-world audio** — calls have background, road, and environmental noise. Degrade gracefully and surface `audio_quality` rather than silently returning garbage.
-- **Latency** — aim for end-to-end inference under **500ms** on a 5-second chunk.
-- **Privacy** — treat audio as PII; don't persist it beyond the request. Note how you ensure that.
-- **Portability** — runs via `docker compose up` with no external deps beyond public model weights.
+## Verify it
 
-## Bonus
+With the service ready, upload a clear speech file, then try a silent or corrupt clip and check the insufficient-quality state. Record a clip with the microphone and analyze it. Use the live page to check progress and the final estimate, then confirm the browser releases the microphone. To check the runtime models and deterministic backend suite in Compose, run:
 
-- **Real-time streaming** — a WebSocket endpoint emitting progressive predictions as chunks arrive.
-- **A second attribute** — add one of the other two.
-- **Eval harness** — a script that runs your model against a public dataset (e.g. Mozilla Common Voice) and prints accuracy + confidence calibration.
+```bash
+docker compose exec api python -m pytest -q -m "not models" -p no:cacheprovider
+docker compose exec api python -m scripts.prepare_models --smoke-fixture
+docker compose exec api python -m pytest -q -m models -p no:cacheprovider
+```
 
-## Submitting your work
+For a local frontend check, run `npm --prefix frontend ci`, `npm --prefix frontend run typecheck`, and `npm --prefix frontend run build`. Rebuild Compose to test the resulting interface against the live API. The [runbook](docs/RUNBOOK.md) covers generating a report, reproducing benchmarks, and troubleshooting startup.
 
-Reply to your invitation email with the repo link and we'll get back to you.
+## Plan coverage and limits
 
-## Suggested tools
+The [implementation plan](PLAN.md) covers the backend, media and model pipeline, REST and streaming APIs, Next.js frontend, Compose deployment, evaluation, and benchmarks. This implementation delivers those paths. The measured CPU latency remains above the 500 ms goal. The [published pilot](docs/RESULTS.md) gives latency, accuracy and coverage with sample counts. It includes English and Hindi from FLEURS and a limited exact-age range from VCTK.
 
-`pyannote.audio` · `SpeechBrain` · `openSMILE` · `librosa` · `Whisper` · `FastAPI` · `ffmpeg` · Mozilla Common Voice · VoxCeleb — but use anything you like.
+Scores are uncalibrated. Estimates reflect acoustic model outputs and carry uncertainty, particularly for age, noise, mixed speakers, and code-switching. The included audEERING checkpoint uses a non-commercial license. [Evaluation and runtime limitations](docs/RESULTS.md) · [Model licensing](docs/decisions/001-public-models.md)
 
-## A note
-
-**Use the provided key** (see `SETUP.md`) for your AI usage.
-
-Good luck, and have fun with it.
+The assessment’s Gemini CLI setup is documented separately. The running speech service uses local model artifacts. [Gemini CLI setup](SETUP.md) · [Original assessment brief](https://github.com/exorcist09/voice-attribute-assessment/blob/e1dd002/README.md)

@@ -23,7 +23,7 @@
 | `app/models.py` | Typed response fields and bounded confidence. |
 | `app/audio.py` | Bounded file-like decode, sample normalization, quality flags and contiguous speech selection. |
 | `app/inference.py` | Model adapters, score conversion, class mapping and independent abstention. |
-| `frontend/` | Next.js App Router and TypeScript scaffold. Implement the same-origin static export using [the frontend handoff](../step_frontend.md). |
+| `frontend/` | Next.js App Router and TypeScript UI for clip analysis, live streaming, and evaluation. Docker builds a static export and FastAPI serves it on the API origin. |
 | `scripts/` | Revision-pinned model preparation and repeatable HTTP benchmark/evaluation. |
 | `tests/` | Contract, media, quality, deadlines, privacy and opt-in model smoke tests. |
 

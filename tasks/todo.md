@@ -6,5 +6,5 @@
 - [x] Integrate shared age/gender, language, and isolated Silero VAD inference. Verify the partial failure path, confidence thresholds, request limits, and worker deadlines.
 - [x] Add bounded WebSocket streaming and test progress, final, rejected input, session capacity, and timeout recovery.
 - [x] Verify a clean Compose startup and real-weight inference.
-- [x] Implement and verify the Next.js and TypeScript frontend in OpenCode using [step_frontend.md](../step_frontend.md).
+- [x] Implement the Next.js and TypeScript frontend for clip analysis, live streaming, and evaluation.
 - [x] Run the benchmark and labeled evaluation. Record p50/p95, coverage and accuracy, test scope, model revisions, and limitations in [RESULTS.md](../docs/RESULTS.md).
