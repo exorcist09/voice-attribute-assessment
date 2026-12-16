@@ -15,7 +15,7 @@ from app.inference import AGE_LABELS, LANGUAGE_ALIASES, age_label
 from app.intake import BODY_LIMIT
 from app.models import Attribute, AnalyzeResponse
 from app.service import Analyzer, Settings
-from scripts.reporting import metadata, summary, write_report
+from eval.reporting import metadata, summary, write_report
 
 ATTRIBUTES = ("gender", "age_bracket", "language")
 
@@ -50,19 +50,31 @@ def metric(records: list[tuple[str, Attribute]]) -> dict:
             "accepted_support": actual,
         }
     ece = None
+    calibration_bins: list[dict] = []
     if answered:
         ece = 0.0
         bins = np.minimum((scores * 10).astype(int), 9)
         for index in range(10):
             group = bins == index
             if group.any():
-                ece += float(group.mean() * abs(scores[group].mean() - correctness[group].mean()))
+                mean_conf = float(scores[group].mean())
+                emp_acc = float(correctness[group].mean())
+                gap = abs(mean_conf - emp_acc)
+                ece += float(group.mean() * gap)
+                calibration_bins.append({
+                    "bin": f"{index / 10:.1f}-{(index + 1) / 10:.1f}",
+                    "count": int(group.sum()),
+                    "mean_confidence": mean_conf,
+                    "accuracy": emp_acc,
+                    "gap": gap,
+                })
     return {
         "labeled": len(records), "answered": len(answered), "correct": int(correctness.sum()),
         "coverage": len(answered) / len(records) if records else None,
         "accuracy": float(correctness.mean()) if answered else None,
         "macro_f1": float(np.mean([result["f1"] for result in per_class.values()])) if answered else None,
         "ece": ece, "brier": float(np.mean((scores - correctness) ** 2)) if answered else None,
+        "calibration_bins": calibration_bins,
         "per_class": per_class,
         "confusion": {"labels": labels, "counts": [[pairs[a, b] for b in labels] for a in labels]},
     }
@@ -155,6 +167,82 @@ def evaluate(analyzer: Analyzer, rows: list[dict[str, str]], root: Path,
     }
 
 
+def load_manifests(manifests: list[Path], split: str) -> list[dict[str, str]]:
+    rows = []
+    for manifest in manifests:
+        with manifest.open(encoding="utf-8-sig", newline="") as file:
+            for row in csv.DictReader(file):
+                row["file"] = str((manifest.parent / row["file"]).resolve())
+                rows.append(row)
+    verify_splits(rows)
+    return [row for row in rows if (row.get("split") or "test") == split]
+
+
+def _fmt_pct(value: float | None) -> str:
+    return "N/A" if value is None else f"{value * 100:5.1f}%"
+
+
+def _fmt_dec(value: float | None) -> str:
+    return "N/A" if value is None else f"{value:.3f}"
+
+
+def format_report_summary(report: dict) -> str:
+    """Format accuracy, coverage, confidence calibration, and latency for terminal output."""
+    lines = [
+        f"Dataset: {report['dataset']} (split={report['split']}, clips={report['clip_count']}, "
+        f"threads={report['model_threads']}, cold_load={report['cold_model_load_ms']:.0f}ms)",
+        f"Models:  {', '.join(f'{k}={v}' for k, v in report['models'].items())}",
+        f"Counts:  errors={report['counts']['analysis_errors']}, "
+        f"file_errors={report['counts']['file_errors']}, "
+        f"oversized={report['counts']['oversized']}, "
+        f"excluded_age_labels={report['counts']['excluded_age_labels']}",
+        "",
+        "Attribute    Labeled  Answered  Coverage  Accuracy  Macro F1    ECE  Brier",
+        "-----------  -------  --------  --------  --------  --------  -----  -----",
+    ]
+    for name in ATTRIBUTES:
+        item = report["attributes"][name]
+        lines.append(
+            f"{name:<11}  {item['labeled']:>7}  {item['answered']:>8}  "
+            f"{_fmt_pct(item['coverage']):>8}  {_fmt_pct(item['accuracy']):>8}  "
+            f"{_fmt_dec(item['macro_f1']):>8}  {_fmt_dec(item['ece']):>5}  {_fmt_dec(item['brier']):>5}"
+        )
+    if report["age_mae"]["count"]:
+        lines.append(f"\nAge MAE: {report['age_mae']['years']:.2f} years (n={report['age_mae']['count']})")
+
+    lines.append("\nConfidence calibration bins (answered clips):")
+    for name in ATTRIBUTES:
+        bins = report["attributes"][name].get("calibration_bins") or []
+        if not bins:
+            lines.append(f"  {name}: no answered clips")
+            continue
+        lines.append(f"  {name}:")
+        for bucket in bins:
+            lines.append(
+                f"    [{bucket['bin']})  n={bucket['count']:>3}  "
+                f"mean_conf={bucket['mean_confidence']:.3f}  "
+                f"acc={bucket['accuracy']:.3f}  gap={bucket['gap']:.3f}"
+            )
+
+    if report.get("by_condition"):
+        lines.append("\nBy condition:")
+        for condition, attrs in report["by_condition"].items():
+            parts = [
+                f"{name}={attrs[name]['correct']}/{attrs[name]['answered']} answered "
+                f"({_fmt_pct(attrs[name]['coverage'])} cov, {_fmt_pct(attrs[name]['accuracy'])} acc)"
+                for name in ATTRIBUTES if name in attrs and attrs[name]["labeled"]
+            ]
+            if parts:
+                lines.append(f"  {condition}: " + " | ".join(parts))
+
+    if report.get("latency_ms"):
+        lines.append("\nLatency (ms):")
+        for stage, stats in report["latency_ms"].items():
+            if stats["count"]:
+                lines.append(f"  {stage:<11} n={stats['count']:>3}  p50={stats['p50']:>6.1f}  p95={stats['p95']:>6.1f}")
+    return "\n".join(lines)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifests", type=Path, nargs="+")
@@ -164,14 +252,7 @@ def main() -> None:
     parser.add_argument("--cpu", default="")
     parser.add_argument("--variants", action="store_true")
     args = parser.parse_args()
-    rows = []
-    for manifest in args.manifests:
-        with manifest.open(encoding="utf-8-sig", newline="") as file:
-            for row in csv.DictReader(file):
-                row["file"] = str((manifest.parent / row["file"]).resolve())
-                rows.append(row)
-    verify_splits(rows)
-    rows = [row for row in rows if (row.get("split") or "test") == args.split]
+    rows = load_manifests(args.manifests, args.split)
     if not rows:
         parser.error("no rows match the selected split")
     settings = Settings.from_env()
@@ -184,7 +265,8 @@ def main() -> None:
         "model_threads": settings.threads, "cold_model_load_ms": cold_ms, **results,
     }
     write_report(args.out, report)
-    print(f"Evaluated {report['clip_count']} clips and variants. Report: {args.out}")
+    print(format_report_summary(report))
+    print(f"\nReport written to: {args.out}")
 
 
 if __name__ == "__main__":

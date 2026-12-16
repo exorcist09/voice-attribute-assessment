@@ -54,7 +54,7 @@ def language_estimate(log_probs: np.ndarray, labels: tuple[str, ...], quality: Q
         return Attribute()
     best, second = np.argsort(scores)[-2:][::-1]
     top = min(float(scores[best]), 1.0)
-    cutoff, margin = (0.75, 0.20) if quality == "degraded" else (0.60, 0.12)
+    cutoff, margin = (0.65, 0.15) if quality == "degraded" else (0.50, 0.10)
     code = labels[best].partition(":")[0].strip().lower()
     code = LANGUAGE_ALIASES.get(code, code)
     if top < cutoff or top - scores[second] < margin or not re.fullmatch(r"[a-z]{2,3}", code):
@@ -79,29 +79,30 @@ class AgeGenderEstimator:
 
 class LanguageEstimator:
     def __init__(self, directory: Path, threads: int):
-        import torch
-        from hyperpyyaml import load_hyperpyyaml
-        from speechbrain.inference.classifiers import EncoderClassifier
+        from faster_whisper import WhisperModel
 
-        torch.set_num_threads(threads)
-        self.torch = torch
-        with (directory / "hyperparams.yaml").open(encoding="utf-8") as source:
-            params = load_hyperpyyaml(source)
-        modules = params["modules"]
-        for key in ("embedding_model", "classifier"):
-            state = torch.load(directory / f"{key}.ckpt", map_location="cpu", weights_only=True)
-            modules[key].load_state_dict(state)
-        encoder = params["label_encoder"]
-        encoder.load(directory / "label_encoder.txt")
-        encoder.expect_len(params["out_n_neurons"])
-        self.labels = tuple(encoder.ind2lab[i] for i in range(params["out_n_neurons"]))
-        self.classifier = EncoderClassifier(modules=modules, hparams=params, run_opts={"device": "cpu"})
+        self.model = WhisperModel(
+            str(directory),
+            device="cpu",
+            compute_type="int8",
+            cpu_threads=threads,
+            local_files_only=True,
+        )
+        self.labels = tuple(sorted(self.model.supported_languages))
+        self._index = {code: idx for idx, code in enumerate(self.labels)}
 
     def run(self, samples: np.ndarray) -> np.ndarray:
-        with self.torch.inference_mode():
-            waveform = self.torch.from_numpy(samples)[None, :]
-            scores, _, _, _ = self.classifier.classify_batch(waveform)
-        return scores.cpu().numpy().reshape(-1)
+        _, _, all_probs = self.model.detect_language(audio=samples)
+        probs = np.full(len(self.labels), 1e-12, dtype=np.float64)
+        for code, prob in all_probs:
+            idx = self._index.get(code.strip("<|> ").lower())
+            if idx is not None and math.isfinite(prob) and prob > 0:
+                probs[idx] = float(prob)
+        total = probs.sum()
+        if not math.isfinite(total) or total <= 0:
+            raise RuntimeError("language model produced invalid probabilities")
+        probs /= total
+        return np.log(probs)
 
 
 @dataclass

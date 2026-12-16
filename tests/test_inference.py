@@ -29,7 +29,7 @@ def test_age_mapping_places_sixty_in_oldest_bracket():
 
 def test_language_linear_scores_aliases_and_quality():
     labels = ("en: English", "iw: Hebrew", "yue: Cantonese")
-    scores = np.log([0.26, 0.70, 0.04])
+    scores = np.log([0.36, 0.60, 0.04])
     assert language_estimate(scores, labels, "good").prediction == "he"
     assert language_estimate(scores, labels, "degraded").prediction == "unknown"
     assert language_estimate(np.log([0.03, 0.04, 0.93]), labels, "good").prediction == "yue"

@@ -1,6 +1,6 @@
 # Voice Attribute Inference Service — Implementation Plan
 
-The implementation follows [AGENTS.md](AGENTS.md) and the [low-level design](docs/LOW_LEVEL_DESIGN.md) for the deployment and API contract. The Next.js UI supports clip analysis, live streaming, and evaluation. Use `/healthz` and `/readyz` for liveness and readiness. See the [runbook](docs/RUNBOOK.md) for verification steps and [results](docs/RESULTS.md) for measured performance.
+The implementation follows [AGENTS.md](AGENTS.md) and the [runbook](docs/RUNBOOK.md) for deployment and verification. The Next.js UI supports clip analysis, live streaming, and evaluation. Use `/healthz` and `/readyz` for liveness and readiness. See the [runbook](docs/RUNBOOK.md) for verification steps and [results](docs/RESULTS.md) for measured performance.
 
 ## 1. Project Objective
 
@@ -138,7 +138,7 @@ The model does not determine someone's gender identity. Predictions should be tr
 
 Use:
 
-`speechbrain/lang-id-voxlingua107-ecapa`
+- `Systran/faster-whisper-tiny` (CTranslate2 INT8)
 
 Purpose:
 - Identify the language spoken in the audio.
@@ -619,10 +619,11 @@ Open [the API documentation](http://localhost:8000/docs). See the [runbook](docs
 ## 12. Repository Structure
 
 - `app/` contains routes, decoding, inference, and service admission.
+- `eval/` contains the public-dataset evaluation harness, dataset fetchers, and latency benchmarks.
 - `frontend/` contains the Next.js and TypeScript UI for uploads, recording, live streaming, and evaluation.
-- `scripts/` contains model preparation, benchmark, and evaluation commands.
+- `scripts/` contains pinned model preparation (`prepare_models.py`).
 - `tests/` contains deterministic and opt-in real-model tests.
-- `docs/` records the design, runbook, and measurements.
+- `docs/` records the runbook, model decision, and measured results.
 - Local `datasets/` and generated reports stay outside Git.
 
 ---

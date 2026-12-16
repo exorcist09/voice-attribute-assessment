@@ -15,13 +15,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 MODEL_DIR=/models HOME=/tmp
 WORKDIR /app
 
 COPY requirements.txt requirements-models.txt ./
-RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu \
-    torch==2.8.0 torchaudio==2.8.0 \
-    && pip install --no-cache-dir -r requirements.txt -r requirements-models.txt
+RUN pip install --no-cache-dir -r requirements.txt -r requirements-models.txt
 
 RUN groupadd --gid 10001 voiceapp && useradd --uid 10001 --gid voiceapp --no-create-home voiceapp \
     && mkdir /models && chown voiceapp:voiceapp /models
 COPY app/ app/
+COPY eval/ eval/
 COPY scripts/ scripts/
 COPY tests/ tests/
 COPY pytest.ini .

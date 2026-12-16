@@ -1,95 +1,121 @@
-# Caller Attribute Inference
+# Caller Attribute Inference — Dialflo Engineering Assessment
 
-This Dialflo assessment submission estimates three attributes from speech on a local CPU: perceived vocal gender, adult age bracket, and spoken language. The browser supports file uploads, microphone recordings, and live streaming. Every analysis reports audio quality, and each attribute can independently return `unknown` with zero confidence.
 
-## Start and try it
+To personalize a voice AI call, agents need caller attributes inferred from audio alone with no prior contact data. This repository builds a backend service and browser UI around that pipeline using local, checksummed public model weights.
 
-```bash
+## What was implemented
+
+The original brief asked for **one** attribute well plus optional bonuses. This implementation delivers **all three attributes**, **all five core tasks**, and **all three bonus items**:
+
+- **Gender** (`female | male | unknown`) — `audeering/wav2vec2-large-robust-6-ft-age-gender` (ONNX)
+- **Age bracket** (`18-30 | 31-45 | 46-60 | 60+ | unknown`) — shared forward pass from the same audEERING ONNX model
+- **Language** (`en | hi | es | ... | unknown`) — `Systran/faster-whisper-tiny` (CTranslate2 INT8)
+
+### Core tasks
+
+- **Task 1 — Audio ingestion (`app/intake.py`, `app/audio.py`):** Enforces an 8 MiB multipart upload limit, decodes WAV, MP3, WebM/OGG Opus, MP4/AAC, and FLAC in memory via PyAV, resamples to 16 kHz mono `float32` (10 s decode cap), and uses **Silero VAD v6.2** (ONNX) with clipping, SNR, and narrowband checks to select a 5 s speech window.
+- **Task 2 — Inference (`app/inference.py`):** Runs one shared age/gender ONNX pass and one Whisper `tiny` INT8 language pass on CPU with independent confidence thresholds and `unknown` (`0.0` confidence) abstention.
+- **Task 3 — API (`app/main.py`):** Exposes `POST /analyze` returning the six-field contract below, plus `/healthz`, `/readyz`, and `/evaluation/report.json`.
+- **Task 4 — UI (`frontend/`):** Next.js App Router + TypeScript static export served from FastAPI on the same origin: clip upload & microphone recording (`/`), live streaming (`/live/`), and evaluation metrics (`/evaluation/`).
+- **Task 5 — Reliability & ops (`app/service.py`, `Dockerfile`, `docker-compose.yml`):** Bounded worker + admission queue (`503` + `Retry-After`), 20 s analysis budget, structured anonymous stage-timing logs, non-root `voiceapp` container user, read-only root filesystem, `/tmp` tmpfs, and single-command `docker compose up --build` startup.
+
+### Bonus items
+
+- **Real-time streaming (`app/streaming.py`):** `WS /websocket/analyze` accepts 16 kHz mono `pcm_s16le` frames from a browser `AudioWorklet`, runs the same `Analyzer` pipeline over a rolling 5 s window, and emits `progress` (every 2 s) and `final` results.
+- **Second (and third) attribute:** Implemented `gender`, `age_bracket`, and `language` with independent failure isolation and quality-coupled thresholds.
+- **Eval harness (`eval/`):** `python -m eval.harness` runs the production analyzer against **Mozilla Common Voice 17.0** (plus FLEURS and VCTK) and prints accuracy, coverage, macro F1, Expected Calibration Error (ECE), Brier score, and per-bin confidence calibration while saving `reports/evaluation.json`.
+
+## API contract
+
+`POST /analyze` — multipart audio upload (`audio` field). Attributes that fall below threshold or fail inference return `"unknown"` with `0.0` confidence.
+
+```json
+{
+  "contact_id": "6697d01f-4369-4cbe-8851-8315a38d4055",
+  "gender": { "prediction": "female", "confidence": 0.995 },
+  "age_bracket": { "prediction": "unknown", "confidence": 0.0 },
+  "language": { "prediction": "en", "confidence": 0.877 },
+  "processing_ms": 5561,
+  "audio_quality": "good"
+}
+```
+
+Silence, corrupt audio, and `<1 s` of speech return `200` with `audio_quality: "insufficient"` and three `unknown` predictions. Missing `audio` returns `422`, payloads over 8 MiB return `413`, and unready/busy/timed-out requests return `503` with `Retry-After`.
+
+## Pipeline overview
+
+```mermaid
+flowchart LR
+    Client["Browser UI / HTTP / WebSocket"] --> API["FastAPI (:8000)"]
+    API --> Decode["PyAV 16 kHz Mono Decode (10 s Cap)"]
+    Decode --> VAD["Silero VAD v6.2 + Quality Gate"]
+    VAD -->|"insufficient"| Out["6-Field JSON (unknown, 0.0)"]
+    VAD -->|"good / degraded (<=5 s)"| AgeGender["audEERING Wav2Vec2 ONNX (Age + Gender)"]
+    VAD -->|"good / degraded (<=5 s)"| Language["Whisper Tiny INT8 (Language)"]
+    AgeGender --> Abstain["Independent Thresholds & Abstention"]
+    Language --> Abstain
+    Abstain --> Out
+```
+
+## Constraints & considerations
+
+- **Real-world audio:** Silero VAD, clipping ratio, SNR estimation, and sample-rate checks classify inputs into `good`, `degraded`, or `insufficient` before running attribute models, with stricter abstention thresholds on `degraded` audio.
+- **Latency:** Switching language detection from SpeechBrain VoxLingua107 (`1.82 s` p50) to `Systran/faster-whisper-tiny` INT8 (`0.88 s` p50) lowered warm WAV p50 from `8.00 s` to `5.65 s` on an Intel Core i5-8250U (Docker Desktop WSL2). The `<500 ms` target remains open on this mobile CPU without GPU acceleration or a smaller demographic backbone.
+- **Privacy:** Audio stays in request memory or the container's transient `/tmp` spool and is closed/released at the end of each request. Filenames, audio bytes, contact IDs, and prediction labels are excluded from logs.
+- **Portability:** `docker compose up --build` downloads and SHA-256-verifies all public weights into a persistent Docker `models` volume with no external runtime inference dependencies.
+
+## What's here
+
+```text
+app/                    FastAPI routes, PyAV + Silero VAD pipeline, ONNX/CTranslate2 inference, WebSocket streaming
+eval/                   Eval harness (Mozilla Common Voice, FLEURS, VCTK), calibration metrics, and latency benchmarks
+frontend/               Next.js App Router + TypeScript UI (upload/record, live streaming, evaluation report)
+scripts/                Pinned model downloader and SHA-256 verifier (prepare_models.py)
+tests/                  46 deterministic contract/unit tests + 1 opt-in real-model smoke test
+samples/README.md       How to obtain a local test clip
+docs/                   RUNBOOK.md, RESULTS.md, and decisions/001-public-models.md
+Dockerfile              Multi-stage Next.js static export + Python 3.12 runtime
+docker-compose.yml      Single-service Compose definition with read-only rootfs and models volume
+requirements.txt        Core API and test dependencies
+requirements-models.txt Language model runtime dependencies (faster-whisper, ctranslate2, tokenizers)
+```
+
+## Running it
+
+```powershell
 docker compose up --build
 ```
 
-Open [http://localhost:8000](http://localhost:8000/) once [`/readyz`](http://localhost:8000/readyz) reports `{"ready":true}`. Docker builds the Next.js frontend and FastAPI backend together. The first start downloads about 420 MB of public model weights, verifies their checksums, and warms up the models. The `models` volume keeps the verified files for future starts.
-
-| Page | What to test |
-| --- | --- |
-| [Clip analysis](http://localhost:8000/) | Upload a WAV or MP3, or select **Record clip** to capture up to 10 seconds. Select **Analyze** to see the estimates, confidence scores, quality, and processing time. |
-| [Live stream](http://localhost:8000/live/) | Select **Start live analysis**, allow microphone access, and speak until a progressive estimate appears. Select **Stop and finalize** to get the final estimate. |
-| [Evaluation](http://localhost:8000/evaluation/) | View measured coverage, accuracy among answered clips, confusion matrices, and stage timings. Generate `reports/evaluation.json` using the [runbook](docs/RUNBOOK.md#evaluation) to populate this page on a fresh checkout. |
-
-Try recording a few seconds of silence. Clip analysis should report `insufficient` quality and three unknown attributes. Microphone capture requires browser permission and a secure context such as localhost or HTTPS.
-
-Compose shows the logs in this terminal. Press Ctrl+C to stop it. For background mode, use `docker compose up --build -d` and stop it later with `docker compose down`. The default port is bound to loopback.
-
-## How it works
-
-FastAPI serves the statically exported Next.js and TypeScript frontend and both inference endpoints from a single Compose service. Clip capture uses MediaRecorder. Live capture uses an AudioWorklet to send mono PCM16 over a same-origin WebSocket.
-
-1. **Prepare audio.** PyAV decodes up to 10 seconds of uploaded audio into 16 kHz mono samples. A live session supplies the same analyzer with a bounded rolling PCM buffer.
-2. **Assess quality.** Silero VAD selects up to five contiguous seconds around speech. The analyzer considers clipping, background noise, and narrowband input when assigning `good`, `degraded`, or `insufficient` quality.
-3. **Estimate attributes.** The audEERING Wav2Vec2 ONNX model estimates age and gender in one pass. SpeechBrain VoxLingua107 ECAPA estimates spoken language. A bounded inference worker runs the warmed models and applies per-attribute thresholds. Insufficient speech skips the attribute models.
-
-Uploads stay in request memory or the container's temporary upload spool. Live audio stays in the rolling buffer. Logs record timings, codec, and quality. The browser releases microphone tracks and temporary preview URLs when capture or the page ends. [Architecture design](docs/HIGH_LEVEL_DESIGN.md) · [Model revisions and licenses](docs/decisions/001-public-models.md)
-
-## API
-
-Send multipart field `audio` to `POST /analyze`. Supported inputs include WAV, MP3, WebM/Ogg Opus, AAC/M4A, and FLAC.
+Wait for [`GET /readyz`](http://localhost:8000/readyz) to return `{"ready":true}`, then open [http://localhost:8000](http://localhost:8000/) (or [Live stream](http://localhost:8000/live/) / [Evaluation](http://localhost:8000/evaluation/)) or send a clip:
 
 ```powershell
 curl.exe --fail-with-body -F "audio=@clip.wav" http://localhost:8000/analyze
 ```
 
-Example response:
-
-```json
-{
-  "contact_id": "2fc57360-bf67-4e47-9799-dff8129cf414",
-  "gender": {"prediction": "female", "confidence": 0.87},
-  "age_bracket": {"prediction": "unknown", "confidence": 0.0},
-  "language": {"prediction": "en", "confidence": 0.95},
-  "processing_ms": 1250,
-  "audio_quality": "good"
-}
-```
-
-Silence, corrupt audio, and insufficient speech return `200` with `insufficient` quality. A missing audio part returns `422`. The 8 MiB total multipart limit returns `413` when exceeded. Busy workers, unavailable models, and analysis deadlines return `503` with `Retry-After`.
-
-| Endpoint | Purpose |
-| --- | --- |
-| `WS /websocket/analyze` | Accepts 16 kHz mono signed little-endian PCM16 and streams progressive and final estimates. |
-| `GET /healthz` | Reports server liveness. |
-| `GET /readyz` | Reports whether the models are ready for inference. |
-| `GET /evaluation/report.json` | Returns the aggregate evaluation report when available. |
-
-Try the HTTP API in [Swagger UI](http://localhost:8000/docs). See the [API and streaming contract](docs/LOW_LEVEL_DESIGN.md) for the WebSocket handshake and message formats.
-
-## Verification
-
-The integrated build passed 44 deterministic backend tests, frontend type checking, and a Chrome smoke test with a simulated microphone. The browser check covered WAV and MP3 uploads, corrupt input, recording, denied permissions, live progress and final results, cleanup, and the evaluation page.
-
-```bash
-docker compose exec api python -m pytest -q -m "not models" -p no:cacheprovider
-docker compose exec api python -m scripts.prepare_models --smoke-fixture
-docker compose exec api python -m pytest -q -m models -p no:cacheprovider
-```
-
-## Evaluation and benchmarks
-
-Startup makes an existing report available at [Evaluation](http://localhost:8000/evaluation/). Run the evaluator separately to create or refresh it. After [preparing the FLEURS and VCTK datasets](docs/RUNBOOK.md#evaluation), run this from the repository root in PowerShell:
+To run the backend locally outside Docker:
 
 ```powershell
-docker compose run --rm -T -v "${PWD}/datasets:/datasets:ro" -v "${PWD}/reports:/output" api python -m scripts.evaluate /datasets/fleurs/manifest.csv /datasets/vctk/manifest.csv --dataset "FLEURS and VCTK pilot" --variants --out /output/evaluation.json
+pip install -r requirements.txt -r requirements-models.txt
+python -m scripts.prepare_models
+uvicorn app.main:app --reload
 ```
 
-This writes `reports/evaluation.json`. Refresh the page to see the new report. The evaluator runs the local models on labeled audio and computes coverage and accuracy. The benchmark script measures latency separately.
+## Verification & evaluation summary
 
-The labeled pilot evaluated 32 source clips from FLEURS and VCTK, or 96 inputs including noisy and narrowband variants. Coverage counts how often the service answered. Accuracy here is calculated over the answered inputs.
+```powershell
+python -m pytest -q -m "not models"
+docker compose run --rm -T -v "${PWD}/datasets:/datasets" -v "${PWD}/reports:/output" api python -m eval.harness --cache-dir /datasets/common_voice --variants --out /output/evaluation.json
+```
 
-| Attribute | Coverage | Accuracy among answered |
-| --- | ---: | ---: |
-| Gender | 83.3% (80/96) | 100% (80/80) |
-| Age bracket | 38.9% (14/36) | 71.4% (10/14) |
-| Language | 59.4% (57/96) | 89.5% (51/57) |
+| Dataset / Run | Gender (cov / acc) | Age bracket (cov / acc / MAE) | Language (cov / acc) |
+| --- | --- | --- | --- |
+| **Combined (Common Voice 17.0 + FLEURS + VCTK, n=168)** | 88.0% / 96.8% | 47.9% / 52.2% / 5.89 yrs | 58.9% / 93.9% |
+| **Mozilla Common Voice 17.0 standalone (en, hi, es, n=72)** | 100.0% / 75.0% | 66.7% / 0.0% | 40.3% / 86.2% |
 
-On the tested Intel Core i5-8250U, warm HTTP p95 for five-second inputs ranged from **3.25 s to 11.95 s** across the measured runs. The **500 ms target remains open**. Scores are uncalibrated, and the pilot's age labels span only 21–26 years. The audEERING checkpoint is licensed for non-commercial use. [Benchmark details and limitations](docs/RESULTS.md) · [Reproduction steps](docs/RUNBOOK.md)
+See [docs/RESULTS.md](docs/RESULTS.md) for per-condition metrics, ECE/Brier calibration, and warm HTTP/WebSocket p50/p95 latencies, [docs/RUNBOOK.md](docs/RUNBOOK.md) for full test and benchmark commands, and [eval/README.md](eval/README.md) for eval harness flags.
 
-The [implementation plan](PLAN.md) tracks the delivered audio pipeline, REST and streaming APIs, browser interface, Compose deployment, and evaluation. [Gemini CLI setup](SETUP.md) covers the assessment workflow. The running service uses local model artifacts.
+## A note
+
+- Assessment Gemini CLI workflow: [SETUP.md](SETUP.md)
+- Model licenses & selection: [docs/decisions/001-public-models.md](docs/decisions/001-public-models.md) (`CC BY-NC-SA 4.0` for audEERING age/gender; `MIT` for Whisper `tiny` and Silero VAD)
+

@@ -50,7 +50,8 @@ def prepare(directory: Path, smoke_fixture: bool = False) -> None:
             else:
                 for name, digest in missing.items():
                     path = source.get("sources", {}).get(name, name)
-                    download(source["url"] + path, staging / name, digest)
+                    asset_url = path if path.startswith("https://") else source["url"] + path
+                    download(asset_url, staging / name, digest)
             for name, digest in missing.items():
                 if not matches(staging / name, digest):
                     raise ValueError(f"Checksum mismatch for {model}/{name}")

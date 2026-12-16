@@ -12,17 +12,20 @@
     }
   },
   "language": {
-    "publisher": "SpeechBrain",
-    "revision": "0253049ae131d6a4be1c4f0d8b0ff483a0f8c8e9",
-    "license": "Apache-2.0",
-    "notice": "https://huggingface.co/speechbrain/lang-id-voxlingua107-ecapa",
-    "url": "https://huggingface.co/speechbrain/lang-id-voxlingua107-ecapa/resolve/0253049ae131d6a4be1c4f0d8b0ff483a0f8c8e9/",
+    "publisher": "Systran (OpenAI Whisper tiny CTranslate2 INT8)",
+    "revision": "d90ca5fe260221311c53c58e660288d3deb8d356",
+    "license": "MIT",
+    "notice": "https://huggingface.co/Systran/faster-whisper-tiny",
+    "url": "https://huggingface.co/Systran/faster-whisper-tiny/resolve/d90ca5fe260221311c53c58e660288d3deb8d356/",
     "files": {
-      "README.md": "e2a24d3c912f3c02bc104abb86904271bacc245e55b9f856220e71c7d96eaf4c",
-      "classifier.ckpt": "a50d9024ff58d317031c9787d4c6c614d454a87a8ef32f9d36338cd3ff57adbc",
-      "embedding_model.ckpt": "ab750d5c06d713477045fa798fab5d33e959dbc0dfe4de510a9a47844c79a19a",
-      "hyperparams.yaml": "88fec9791a8416a152fb10834327e18d38e5bf7a351e9b714e08cdc4af05de6f",
-      "label_encoder.txt": "9f566d83c4f19168be4a0bf86c0c7dac7d3264a95105bcbf33a7c32b83ccc17f"
+      "README.md": "29fb8444a02c1f133ab7e538525aa478ff68845964f21cf42500842b0e4a7b20",
+      "config.json": "a73a28cdfe1c43ccc7202fa333d1f89c202477271407ae9a7f19afa52039cac8",
+      "model.bin": "dcb76c6586fc06cbdac6dd21f14cfd129cc4cdd9dce19bf4ffa62e59cbe6e6d1",
+      "tokenizer.json": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab",
+      "vocabulary.txt": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913"
+    },
+    "sources": {
+      "udhr_th.wav": "https://huggingface.co/speechbrain/lang-id-voxlingua107-ecapa/resolve/0253049ae131d6a4be1c4f0d8b0ff483a0f8c8e9/udhr_th.wav"
     },
     "smoke_fixture": {"udhr_th.wav": "5bdc3a0a686eed58c6ccff264c5605a3c245e6598610dcc6e355104758acc6d7"}
   },

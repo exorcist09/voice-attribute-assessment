@@ -306,9 +306,7 @@ export function EvaluationReportView() {
           description="Generate an aggregate report from held-out datasets before viewing metrics here."
         />
         <pre className="code-block">
-          <code>{`python -m scripts.prepare_fleurs
-python -m scripts.prepare_vctk
-python -m scripts.evaluate datasets/fleurs/manifest.csv datasets/vctk/manifest.csv --dataset "FLEURS + VCTK pilot" --variants --out reports/evaluation.json`}</code>
+          <code>{`python -m eval.harness --variants --out reports/evaluation.json`}</code>
         </pre>
         <p className="small muted">
           In Docker Compose, mount the dataset and reports directories as documented in{' '}

@@ -14,7 +14,7 @@ from websockets.sync.client import connect
 from app.audio import TARGET_SR, decode
 from app.intake import BODY_LIMIT
 from app.streaming import START
-from scripts.reporting import metadata, summary, write_report
+from eval.reporting import metadata, summary, write_report
 
 
 def benchmark(raw: bytes, url: str, requests: int, concurrency: int) -> dict:

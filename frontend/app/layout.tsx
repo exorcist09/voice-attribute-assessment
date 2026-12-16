@@ -59,7 +59,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         </main>
         <footer className="site-footer">
           <div className="container footer-inner">
-            <span>On-device inference · Wav2Vec2 &amp; VoxLingua107 + Silero VAD</span>
+            <span>On-device inference · Wav2Vec2 &amp; Whisper Tiny + Silero VAD</span>
             <span className="muted">Confidence scores are uncalibrated acoustic estimates</span>
           </div>
         </footer>
