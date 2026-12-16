@@ -13,7 +13,7 @@ curl.exe --fail-with-body http://localhost:8000/readyz
 curl.exe --fail-with-body -F "audio=@clip.wav" http://localhost:8000/analyze
 ```
 
-The first run downloads about 420 MB of weights. The HTTP listener starts after downloading, and readiness changes to `200` after model warmup. Once `frontend/app/page.tsx` is present, the Docker build compiles the Next.js static export and FastAPI serves it at the same origin. With the scaffold alone, the service starts in API-only mode. The service binds to loopback, runs as an unprivileged user, and mounts its root filesystem read-only. The `models` volume is writable for artifacts. Multipart uploads may spill into the 32 MiB `/tmp` tmpfs and are closed when parsing or processing ends. `docker compose down` keeps the model volume.
+The first run downloads about 420 MB of weights. The HTTP listener starts after downloading, and readiness changes to `200` after model warmup. Docker builds the Next.js static export and FastAPI serves it at the same origin as the API. The service binds to loopback, runs as an unprivileged user, and mounts its root filesystem read-only. The `models` volume is writable for artifacts. Multipart uploads may spill into the 32 MiB `/tmp` tmpfs and are closed when parsing or processing ends. `docker compose down` keeps the model volume.
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
@@ -27,7 +27,7 @@ The first run downloads about 420 MB of weights. The HTTP listener starts after 
 | `FRONTEND_DIST` | `frontend/out` locally, `/app/frontend/out` in Compose | Location of the Next.js static export. |
 | `REPORT_PATH` | `reports/evaluation.json` locally, `/reports/evaluation.json` in Compose | Aggregate report shown by the UI. |
 
-On a ready service, submit a known local speech clip, then submit silence and corrupt input to verify the insufficient-quality response. Follow the [API design](LOW_LEVEL_DESIGN.md) for overload and WebSocket behavior. The [frontend handoff](../step_frontend.md) covers browser-specific acceptance checks.
+On a ready service, open [Clip analysis](http://localhost:8000/) and submit a known WAV or MP3. Submit silence and a corrupt audio file to exercise insufficient quality. Record a clip, then repeat with blocked microphone permission to check the recovery message. On [Live stream](http://localhost:8000/live/), verify that progress appears, Stop produces a final estimate, and leaving the page releases the microphone. On [Evaluation](http://localhost:8000/evaluation/), verify that a generated report renders and a missing report has an empty state. Follow the [API design](LOW_LEVEL_DESIGN.md) for overload and WebSocket behavior.
 
 ## Tests
 
@@ -37,7 +37,7 @@ Run deterministic tests without fetching weights. The pinned environment is Linu
 python -m pip install -r requirements.txt
 python -m pytest -q -m "not models"
 docker compose exec api python -m scripts.prepare_models --smoke-fixture
-docker compose exec api python -m pytest -q -m models
+docker compose exec api python -m pytest -q -m models -p no:cacheprovider
 ```
 
 For local real-model tests, install `torch==2.8.0 torchaudio==2.8.0` from `https://download.pytorch.org/whl/cpu`, install `requirements-models.txt`, and run `python -m scripts.prepare_models --smoke-fixture` before selecting the `models` test marker. The optional fixture is the SpeechBrain publisher's Thai speech sample. The model test uses it for VAD isolation and Thai language identification through the real endpoint.
@@ -62,7 +62,7 @@ python -m scripts.prepare_fleurs
 docker compose run --rm -T -v "${PWD}/datasets:/datasets:ro" -v "${PWD}/reports:/output" api python -m scripts.evaluate /datasets/fleurs/manifest.csv --dataset "FLEURS test subset" --variants --out /output/evaluation.json
 ```
 
-Alternatively run `python -m scripts.evaluate datasets/fleurs/manifest.csv --dataset "FLEURS test subset" --variants` in a local real-model environment. Read `reports/evaluation.json` or request `/evaluation/report.json` from the service.
+Alternatively run `python -m scripts.evaluate datasets/fleurs/manifest.csv --dataset "FLEURS test subset" --variants` in a local real-model environment. Open [Evaluation](http://localhost:8000/evaluation/) or request `/evaluation/report.json` from the service. Refresh the report in the browser after regenerating it.
 
 Run `python -m scripts.prepare_vctk` for a small [CSTR VCTK Corpus](https://datashare.ed.ac.uk/handle/10283/3443) age-labeled subset. The script fetches one recording per selected speaker from the public [VCTK mirror](https://huggingface.co/datasets/julianyi1/VCTK) and records the mirror revision. Feed `datasets/vctk/manifest.csv` into the same evaluator. The VCTK test subset is English read speech and represents a limited age range.
 

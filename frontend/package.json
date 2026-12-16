@@ -7,6 +7,9 @@
   },
   "scripts": {
     "dev": "next dev",
+    "predev": "npm run build:worklet",
+    "build:worklet": "tsc worklets/pcm-worklet.ts --outDir public --target es2020 --module esnext --strict --skipLibCheck",
+    "prebuild": "npm run build:worklet",
     "build": "next build",
     "typecheck": "tsc --noEmit"
   },
