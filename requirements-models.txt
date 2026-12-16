@@ -1,0 +1,3 @@
+# Install matching CPU torch and torchaudio first from the PyTorch CPU index.
+speechbrain==1.0.3
+huggingface-hub==0.34.4

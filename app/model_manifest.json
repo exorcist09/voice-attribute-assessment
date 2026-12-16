@@ -1,0 +1,41 @@
+{
+  "age-gender": {
+    "publisher": "audEERING",
+    "revision": "Zenodo 7761387 / 25c844af-1.1.1",
+    "license": "CC-BY-NC-SA-4.0",
+    "notice": "https://zenodo.org/records/7761387",
+    "url": "https://zenodo.org/records/7761387/files/w2v2-L-robust-6-age-gender.25c844af-1.1.1.zip",
+    "archive_sha256": "ee6b1a69aef08f2f6fdd8e91aa88cc055aab97288b3bbd5dfa4a4997c94fe17f",
+    "files": {
+      "model.onnx": "75c5cc3debc2013215cee5f331a66b59bd7205da170fb61abab46fc4507df7be",
+      "model.yaml": "c2899ed00b3c407358a01394c7bd1e48d2ff320c4d3f8063a3b1edf90d82c433"
+    }
+  },
+  "language": {
+    "publisher": "SpeechBrain",
+    "revision": "0253049ae131d6a4be1c4f0d8b0ff483a0f8c8e9",
+    "license": "Apache-2.0",
+    "notice": "https://huggingface.co/speechbrain/lang-id-voxlingua107-ecapa",
+    "url": "https://huggingface.co/speechbrain/lang-id-voxlingua107-ecapa/resolve/0253049ae131d6a4be1c4f0d8b0ff483a0f8c8e9/",
+    "files": {
+      "README.md": "e2a24d3c912f3c02bc104abb86904271bacc245e55b9f856220e71c7d96eaf4c",
+      "classifier.ckpt": "a50d9024ff58d317031c9787d4c6c614d454a87a8ef32f9d36338cd3ff57adbc",
+      "embedding_model.ckpt": "ab750d5c06d713477045fa798fab5d33e959dbc0dfe4de510a9a47844c79a19a",
+      "hyperparams.yaml": "88fec9791a8416a152fb10834327e18d38e5bf7a351e9b714e08cdc4af05de6f",
+      "label_encoder.txt": "9f566d83c4f19168be4a0bf86c0c7dac7d3264a95105bcbf33a7c32b83ccc17f"
+    },
+    "smoke_fixture": {"udhr_th.wav": "5bdc3a0a686eed58c6ccff264c5605a3c245e6598610dcc6e355104758acc6d7"}
+  },
+  "vad": {
+    "publisher": "Silero",
+    "revision": "be95df9152c0d7618fa1edfeb296fc3dae32376f (v6.2)",
+    "license": "MIT",
+    "notice": "https://github.com/snakers4/silero-vad/tree/be95df9152c0d7618fa1edfeb296fc3dae32376f",
+    "url": "https://raw.githubusercontent.com/snakers4/silero-vad/be95df9152c0d7618fa1edfeb296fc3dae32376f/",
+    "sources": {"silero_vad.onnx": "src/silero_vad/data/silero_vad.onnx"},
+    "files": {
+      "LICENSE": "2e63e9a38b6e8fc0c7bc37ce174caca1862870856c6daf5697cfb785e925520b",
+      "silero_vad.onnx": "1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3"
+    }
+  }
+}
