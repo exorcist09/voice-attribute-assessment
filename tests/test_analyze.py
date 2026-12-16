@@ -1,11 +1,45 @@
+import asyncio
+import threading
+from time import perf_counter, sleep
+from uuid import uuid4
 from uuid import UUID
 
+import httpx
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from app.main import app
+from app.inference import Predictor
+from app.intake import BODY_LIMIT
+from app.main import app, create_app
 from app.models import Attribute
+from app.service import AnalysisPool, Analyzer, Busy, Deadline, Settings
+from tests.test_audio import Detector, encoded
+from tests.test_inference import Broken
+
+
+class Language:
+    labels = ("en", "th")
+
+    def run(self, samples):
+        return np.log([0.96, 0.04])
+
+
+def await_ready(client):
+    for _ in range(100):
+        if client.get("/readyz").is_success:
+            return
+        sleep(0.01)
+    pytest.fail("stub models failed to become ready")
+
+
+@pytest.fixture
+def stub_client():
+    analyzer = Analyzer(Detector(), Predictor(Broken(), Language()))
+    with TestClient(create_app(load_analyzer=lambda settings: analyzer)) as client:
+        await_ready(client)
+        yield client
 
 
 def test_liveness_and_readiness_are_independent():
@@ -16,18 +50,78 @@ def test_liveness_and_readiness_are_independent():
         assert response.json() == {"ready": False}
 
 
-def test_analyze_returns_six_fields():
-    with TestClient(app) as client:
-        response = client.post("/analyze", files={"audio": ("empty.wav", b"")})
-        assert client.post("/analyze").status_code == 422
+@pytest.mark.parametrize("raw", [b"", b"corrupt", encoded(amplitude=0)], ids=["empty", "corrupt", "silence"])
+def test_analyze_returns_six_fields(stub_client, raw):
+    response = stub_client.post("/analyze", files={"audio": ("EMPTY.WAV", raw)})
     assert response.status_code == 200
     body = response.json()
     UUID(body.pop("contact_id"))
     unknown = {"prediction": "unknown", "confidence": 0.0}
+    assert body.pop("processing_ms") >= 0
     assert body == {
         "gender": unknown, "age_bracket": unknown, "language": unknown,
-        "processing_ms": 0, "audio_quality": "insufficient",
+        "audio_quality": "insufficient",
     }
+
+
+def test_successful_branch_and_anonymous_logs(stub_client, caplog):
+    caplog.set_level("INFO", logger="uvicorn.error")
+    response = stub_client.post("/analyze", files={"audio": ("private-name.txt", encoded("mp3", "libmp3lame"))})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["language"] == {"prediction": "en", "confidence": pytest.approx(0.96)}
+    assert body["age_bracket"]["prediction"] == "unknown"
+    assert body["audio_quality"] == "good"
+    assert "private-name.txt" not in caplog.text
+    assert body["contact_id"] not in caplog.text
+    assert '"age_gender_status":"failed"' in caplog.text
+
+
+def test_missing_unready_and_large_uploads():
+    with TestClient(app) as client:
+        assert client.post("/analyze").status_code == 422
+        response = client.post("/analyze", files={"audio": ("x.wav", b"")})
+        assert response.status_code == 503
+        assert response.headers["retry-after"] == "1"
+        assert client.post("/analyze", headers={"content-length": str(BODY_LIMIT + 1)}).status_code == 413
+
+
+def test_chunked_request_size_is_bounded_without_content_length():
+    async def exercise():
+        async def chunks():
+            block = b"x" * (1024 * 1024)
+            for _ in range(9):
+                yield block
+
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            response = await client.post("/analyze", content=chunks())
+            assert response.status_code == 413
+
+    asyncio.run(exercise())
+
+
+def test_deadline_does_not_release_a_running_worker():
+    released = threading.Event()
+    entered = threading.Event()
+
+    class Blocking:
+        def analyze(self, *args):
+            entered.set()
+            assert released.wait(2)
+
+    async def exercise():
+        pool = AnalysisPool(Settings(queue=0, analysis_budget=0.1))
+        try:
+            with pytest.raises(Deadline):
+                await pool.run(Blocking(), b"", uuid4(), perf_counter())
+            assert entered.is_set()
+            with pytest.raises(Busy):
+                await pool.run(Blocking(), b"", uuid4(), perf_counter())
+        finally:
+            released.set()
+            await pool.close()
+
+    asyncio.run(exercise())
 
 
 @pytest.mark.parametrize("confidence", [float("nan"), float("inf"), -0.1, 1.1])
