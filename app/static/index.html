@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Caller Voice Analysis</title>
+  <link rel="stylesheet" href="/assets/style.css">
+  <script type="module" src="/assets/app.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="frame header-content">
+      <a class="wordmark" href="/">Voice Analysis</a>
+      <nav aria-label="Main">
+        <a href="/">Clip analysis</a>
+        <a href="/live">Live</a>
+        <a href="/evaluation">Evaluation</a>
+      </nav>
+    </div>
+  </header>
+  <main class="frame">
+    <noscript>Enable JavaScript to use the audio controls.</noscript>
+    <div class="workspace" id="workspace" hidden>
+      <div>
+        <section data-view="clip" aria-labelledby="clip-title" hidden>
+          <h1 id="clip-title">Analyze a voice clip</h1>
+          <p class="intro">Upload audio or record up to 10 seconds of speech.</p>
+          <div class="panel">
+            <label for="audio-file">Audio file</label>
+            <input id="audio-file" type="file" accept="audio/*,.wav,.mp3,.m4a,.webm,.ogg,.flac">
+            <p class="hint">WAV, MP3, Opus, AAC or FLAC. Up to 8 MiB per request.</p>
+            <div class="record-control">
+              <button id="record" type="button" class="secondary">Record audio</button>
+              <span id="record-time" aria-hidden="true"></span>
+            </div>
+            <audio id="preview" controls hidden aria-label="Selected audio preview"></audio>
+            <button id="analyze" type="button" disabled>Analyze audio</button>
+            <p id="clip-status" class="status" role="status"></p>
+          </div>
+        </section>
+        <section data-view="live" aria-labelledby="live-title" hidden>
+          <h1 id="live-title">Analyze live speech</h1>
+          <p class="intro">Use your microphone to see estimates as you speak.</p>
+          <div class="panel">
+            <div class="actions">
+              <button id="live-start" type="button">Start microphone</button>
+              <button id="live-stop" type="button" class="secondary" disabled>Stop and analyze</button>
+            </div>
+            <p id="live-time">0.0 seconds</p>
+            <p id="live-status" class="status" role="status">Microphone idle.</p>
+          </div>
+        </section>
+      </div>
+      <section class="panel result" id="results" aria-labelledby="result-title" aria-live="polite">
+        <h2 id="result-title">Estimates</h2>
+        <p class="hint" id="result-empty">Results appear after analysis.</p>
+        <div id="result-detail" hidden>
+          <dl class="estimates">
+            <div><dt>Gender</dt><dd id="gender"></dd></div>
+            <div><dt>Age bracket</dt><dd id="age_bracket"></dd></div>
+            <div><dt>Language</dt><dd id="language"></dd></div>
+          </dl>
+          <dl class="metadata">
+            <div><dt>Audio quality</dt><dd id="quality"></dd></div>
+            <div><dt>Server processing</dt><dd id="processing"></dd></div>
+          </dl>
+          <p class="hint" id="result-note"></p>
+        </div>
+      </section>
+    </div>
+    <section data-view="evaluation" aria-labelledby="evaluation-title" hidden>
+      <h1 id="evaluation-title">Model evaluation</h1>
+      <p class="intro" id="report-state" role="status">Loading the evaluation report.</p>
+      <div id="report"></div>
+    </section>
+  </main>
+</body>
+</html>

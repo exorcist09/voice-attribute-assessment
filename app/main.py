@@ -2,17 +2,22 @@
 import asyncio
 from collections.abc import Callable
 from contextlib import asynccontextmanager
+import os
+from pathlib import Path
 from time import perf_counter
 from uuid import uuid4
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.intake import RETRY, UploadIntake
 from app.models import AnalyzeResponse
 from app.service import LOG, AnalysisPool, Analyzer, Busy, Deadline, Settings
 from app.streaming import router as stream_router
+
+STATIC = Path(__file__).with_name("static")
 
 
 def create_app(settings: Settings | None = None, load_analyzer: Callable = Analyzer.load) -> FastAPI:
@@ -25,7 +30,9 @@ def create_app(settings: Settings | None = None, load_analyzer: Callable = Analy
         async def load() -> None:
             started = perf_counter()
             try:
-                application.state.analyzer = await asyncio.to_thread(load_analyzer, settings)
+                application.state.analyzer = await asyncio.get_running_loop().run_in_executor(
+                    application.state.pool.executor, load_analyzer, settings,
+                )
             except Exception as error:
                 LOG.error("model_startup_failed error_type=%s", type(error).__name__)
             else:
@@ -44,6 +51,7 @@ def create_app(settings: Settings | None = None, load_analyzer: Callable = Analy
     application.state.settings = settings
     application.state.streams = 0
     application.include_router(stream_router)
+    application.mount("/assets", StaticFiles(directory=STATIC), name="assets")
     application.add_middleware(UploadIntake, capacity=settings.workers + settings.queue,
                                timeout=settings.upload_timeout)
 
@@ -60,6 +68,19 @@ def create_app(settings: Settings | None = None, load_analyzer: Callable = Analy
         ready = application.state.analyzer is not None
         return JSONResponse({"ready": ready}, status_code=200 if ready else 503,
                             headers=None if ready else RETRY)
+
+    @application.get("/", include_in_schema=False)
+    @application.get("/live", include_in_schema=False)
+    @application.get("/evaluation", include_in_schema=False)
+    async def page() -> FileResponse:
+        return FileResponse(STATIC / "index.html")
+
+    @application.get("/evaluation/report.json", include_in_schema=False)
+    async def evaluation_report() -> FileResponse:
+        report = Path(os.getenv("REPORT_PATH", "reports/evaluation.json"))
+        if not report.is_file():
+            raise HTTPException(404, "No evaluation report is available")
+        return FileResponse(report, media_type="application/json", headers={"Cache-Control": "no-store"})
 
     @application.post("/analyze", response_model=AnalyzeResponse)
     async def analyze(audio: UploadFile = File(...)) -> AnalyzeResponse:
