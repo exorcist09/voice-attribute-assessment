@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from app.intake import RETRY, UploadIntake
 from app.models import AnalyzeResponse
 from app.service import LOG, AnalysisPool, Analyzer, Busy, Deadline, Settings
+from app.streaming import router as stream_router
 
 
 def create_app(settings: Settings | None = None, load_analyzer: Callable = Analyzer.load) -> FastAPI:
@@ -40,6 +41,9 @@ def create_app(settings: Settings | None = None, load_analyzer: Callable = Analy
 
     application = FastAPI(title="Caller Attribute Inference", lifespan=lifespan)
     application.state.analyzer = None
+    application.state.settings = settings
+    application.state.streams = 0
+    application.include_router(stream_router)
     application.add_middleware(UploadIntake, capacity=settings.workers + settings.queue,
                                timeout=settings.upload_timeout)
 
