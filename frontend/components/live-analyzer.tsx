@@ -10,7 +10,8 @@ type LiveStatus = 'idle' | 'connecting' | 'recording' | 'stopping' | 'completed'
 const TARGET_SAMPLE_RATE = 16000;
 const MAX_FRAME_BYTES = TARGET_SAMPLE_RATE * 2; // 1 second of 16 kHz mono PCM16
 const MAX_BUFFERED_AMOUNT_BYTES = 128 * 1024;
-const MAX_CAPTURE_SECONDS = 48; // Stop early inside the 60s server session limit for final inference
+const MAX_CAPTURE_SECONDS = 38; // Leave roughly one 20s analysis budget before the session expires.
+const HANDSHAKE_TIMEOUT_MS = 10_000;
 const FLUSH_TIMEOUT_MS = 400;
 
 const STATUS_LABELS: Record<LiveStatus, string> = {
@@ -64,9 +65,11 @@ export function LiveAnalyzer() {
   const socketRef = useRef<WebSocket | null>(null);
   const durationTimerRef = useRef<number | null>(null);
   const autoStopTimerRef = useRef<number | null>(null);
+  const handshakeTimerRef = useRef<number | null>(null);
   const flushResolverRef = useRef<(() => void) | null>(null);
   const stopInFlightRef = useRef(false);
   const mountedRef = useRef(true);
+  const attemptRef = useRef(0);
 
   function updateStatus(next: LiveStatus) {
     statusRef.current = next;
@@ -87,6 +90,10 @@ export function LiveAnalyzer() {
     if (autoStopTimerRef.current !== null) {
       window.clearTimeout(autoStopTimerRef.current);
       autoStopTimerRef.current = null;
+    }
+    if (handshakeTimerRef.current !== null) {
+      window.clearTimeout(handshakeTimerRef.current);
+      handshakeTimerRef.current = null;
     }
   }
 
@@ -154,6 +161,7 @@ export function LiveAnalyzer() {
   }
 
   function releaseAll(code = 1000) {
+    attemptRef.current += 1;
     clearTimers();
     releaseAudioGraph();
     closeSocket(code);
@@ -162,8 +170,14 @@ export function LiveAnalyzer() {
 
   useEffect(() => {
     mountedRef.current = true;
+    const onPageHide = () => {
+      releaseAll(1000);
+      updateStatus('idle');
+    };
+    window.addEventListener('pagehide', onPageHide);
     return () => {
       mountedRef.current = false;
+      window.removeEventListener('pagehide', onPageHide);
       releaseAll(1000);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -201,7 +215,7 @@ export function LiveAnalyzer() {
     return true;
   }
 
-  async function flushWorkletAndStopAudio(): Promise<void> {
+  async function flushWorkletAndStopAudio(attempt: number): Promise<void> {
     if (streamRef.current) {
       for (const track of streamRef.current.getTracks()) {
         track.stop();
@@ -230,7 +244,9 @@ export function LiveAnalyzer() {
       });
     }
 
-    releaseAudioGraph();
+    if (attempt === attemptRef.current) {
+      releaseAudioGraph();
+    }
   }
 
   async function stopSession(reason: 'user' | 'limit' = 'user') {
@@ -257,7 +273,11 @@ export function LiveAnalyzer() {
       );
     }
 
-    await flushWorkletAndStopAudio();
+    const attempt = attemptRef.current;
+    await flushWorkletAndStopAudio(attempt);
+    if (attempt !== attemptRef.current) {
+      return;
+    }
 
     const socket = socketRef.current;
     if (!socket || socket.readyState !== WebSocket.OPEN) {
@@ -310,19 +330,21 @@ export function LiveAnalyzer() {
     }
 
     updateStatus('connecting');
+    const attempt = attemptRef.current;
+    const isCurrentAttempt = () => mountedRef.current && attempt === attemptRef.current;
 
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch (error) {
-      if (mountedRef.current) {
+      if (isCurrentAttempt()) {
         setErrorMessage(describeLiveStartError(error));
         updateStatus('error');
       }
       return;
     }
 
-    if (!mountedRef.current || currentStatus() !== 'connecting') {
+    if (!isCurrentAttempt() || currentStatus() !== 'connecting') {
       for (const track of stream.getTracks()) {
         track.stop();
       }
@@ -346,16 +368,13 @@ export function LiveAnalyzer() {
         await audioContext.resume();
       }
     } catch (error) {
-      releaseAll(1000);
-      if (mountedRef.current) {
-        setErrorMessage(describeLiveStartError(error));
-        updateStatus('error');
+      if (isCurrentAttempt()) {
+        failSession(describeLiveStartError(error));
       }
       return;
     }
 
-    if (!mountedRef.current || currentStatus() !== 'connecting') {
-      releaseAll(1000);
+    if (!isCurrentAttempt() || currentStatus() !== 'connecting') {
       return;
     }
 
@@ -373,19 +392,24 @@ export function LiveAnalyzer() {
     }
 
     socketRef.current = socket;
+    handshakeTimerRef.current = window.setTimeout(() => {
+      failSession('The live service did not respond in time. Try again.');
+    }, HANDSHAKE_TIMEOUT_MS);
 
     socket.onopen = () => {
       if (statusRef.current !== 'connecting') {
         return;
       }
-      socket.send(
-        JSON.stringify({
+      try {
+        socket.send(JSON.stringify({
           type: 'start',
           sample_rate: TARGET_SAMPLE_RATE,
           channels: 1,
           encoding: 'pcm_s16le',
-        }),
-      );
+        }));
+      } catch {
+        failSession('Could not start the live session. Try again.');
+      }
     };
 
     socket.onerror = () => {
@@ -430,6 +454,7 @@ export function LiveAnalyzer() {
           if (!mountedRef.current || statusRef.current !== 'connecting') {
             return;
           }
+          clearTimers();
           try {
             const source = audioContext.createMediaStreamSource(stream);
             const worklet = new AudioWorkletNode(audioContext, 'pcm16-worklet', {

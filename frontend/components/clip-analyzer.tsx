@@ -63,6 +63,7 @@ function describeMicrophoneError(error: unknown): string {
 export function ClipAnalyzer() {
   const [selected, setSelected] = useState<SelectedAudio | null>(null);
   const [isRecording, setIsRecording] = useState(false);
+  const [isRequestingMic, setIsRequestingMic] = useState(false);
   const [recordElapsedMs, setRecordElapsedMs] = useState(0);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [result, setResult] = useState<AnalyzeResponse | null>(null);
@@ -76,6 +77,7 @@ export function ClipAnalyzer() {
   const stopTimerRef = useRef<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const mountedRef = useRef(true);
+  const captureRequestRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   function releasePreviewUrl() {
@@ -105,19 +107,38 @@ export function ClipAnalyzer() {
 
   useEffect(() => {
     mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
+    const release = () => {
+      captureRequestRef.current += 1;
       abortRef.current?.abort();
       const recorder = recorderRef.current;
-      if (recorder && recorder.state !== 'inactive') {
-        try {
-          recorder.stop();
-        } catch {
-          // Ignore stop errors during teardown.
+      if (recorder) {
+        recorder.onstop = null;
+        recorder.onerror = null;
+        recorder.ondataavailable = null;
+        if (recorder.state !== 'inactive') {
+          try {
+            recorder.stop();
+          } catch {
+            // Ignore stop errors during teardown.
+          }
         }
       }
       releaseRecorderResources();
       releasePreviewUrl();
+    };
+    const onPageHide = () => {
+      release();
+      setSelected(null);
+      setResult(null);
+      setIsRequestingMic(false);
+      setIsRecording(false);
+      setRecordElapsedMs(0);
+    };
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      mountedRef.current = false;
+      window.removeEventListener('pagehide', onPageHide);
+      release();
     };
   }, []);
 
@@ -126,6 +147,7 @@ export function ClipAnalyzer() {
     const previewUrl = URL.createObjectURL(next.blob);
     previewUrlRef.current = previewUrl;
     setSelected({ ...next, previewUrl });
+    setResult(null);
     setErrorMessage(null);
     setCaptureError(null);
   }
@@ -151,7 +173,7 @@ export function ClipAnalyzer() {
   }
 
   async function startRecording() {
-    if (isRecording || isAnalyzing) {
+    if (isRecording || isAnalyzing || isRequestingMic) {
       return;
     }
     setCaptureError(null);
@@ -170,22 +192,26 @@ export function ClipAnalyzer() {
       return;
     }
 
+    setIsRequestingMic(true);
+    const request = ++captureRequestRef.current;
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch (error) {
-      if (mountedRef.current) {
+      if (mountedRef.current && request === captureRequestRef.current) {
+        setIsRequestingMic(false);
         setCaptureError(describeMicrophoneError(error));
       }
       return;
     }
 
-    if (!mountedRef.current) {
+    if (!mountedRef.current || request !== captureRequestRef.current) {
       for (const track of stream.getTracks()) {
         track.stop();
       }
       return;
     }
+    setIsRequestingMic(false);
 
     streamRef.current = stream;
     const preferredMime = chooseRecordingMimeType();
@@ -258,7 +284,13 @@ export function ClipAnalyzer() {
       stopRecording();
     }, MAX_RECORD_MS);
 
-    recorder.start(250);
+    try {
+      recorder.start(250);
+    } catch {
+      releaseRecorderResources();
+      setIsRecording(false);
+      setCaptureError('The browser could not start recording. Try again or upload an audio file.');
+    }
   }
 
   function stopRecording() {
@@ -273,7 +305,7 @@ export function ClipAnalyzer() {
   }
 
   async function handleAnalyze() {
-    if (!selected || isRecording || isAnalyzing) {
+    if (!selected || isRecording || isAnalyzing || isRequestingMic) {
       return;
     }
 
@@ -282,11 +314,12 @@ export function ClipAnalyzer() {
     abortRef.current = controller;
 
     setIsAnalyzing(true);
+    setResult(null);
     setErrorMessage(null);
 
     try {
       const response = await analyzeAudioClip(selected.blob, selected.filename, controller.signal);
-      if (mountedRef.current) {
+      if (mountedRef.current && abortRef.current === controller) {
         setResult(response);
       }
     } catch (error) {
@@ -303,9 +336,9 @@ export function ClipAnalyzer() {
     } finally {
       if (abortRef.current === controller) {
         abortRef.current = null;
-      }
-      if (mountedRef.current) {
-        setIsAnalyzing(false);
+        if (mountedRef.current) {
+          setIsAnalyzing(false);
+        }
       }
     }
   }
@@ -316,6 +349,7 @@ export function ClipAnalyzer() {
     }
     releasePreviewUrl();
     setSelected(null);
+    setResult(null);
     setErrorMessage(null);
     setCaptureError(null);
     if (fileInputRef.current) {
@@ -347,7 +381,7 @@ export function ClipAnalyzer() {
               id="audio-file-input"
               type="file"
               accept={ALLOWED_AUDIO_ACCEPT}
-              disabled={isRecording || isAnalyzing}
+              disabled={isRecording || isAnalyzing || isRequestingMic}
               onChange={handleFileChange}
               className="file-input"
             />
@@ -364,7 +398,7 @@ export function ClipAnalyzer() {
                   type="button"
                   className="btn btn-secondary"
                   onClick={startRecording}
-                  disabled={isAnalyzing}
+                  disabled={isAnalyzing || isRequestingMic}
                 >
                   Record clip
                 </button>
@@ -406,7 +440,7 @@ export function ClipAnalyzer() {
                 type="button"
                 className="btn btn-primary"
                 onClick={handleAnalyze}
-                disabled={isRecording || isAnalyzing}
+                disabled={isRecording || isAnalyzing || isRequestingMic}
                 aria-busy={isAnalyzing}
               >
                 {isAnalyzing ? 'Analyzing…' : 'Analyze'}
@@ -415,7 +449,7 @@ export function ClipAnalyzer() {
                 type="button"
                 className="btn btn-ghost"
                 onClick={handleClearSelection}
-                disabled={isRecording || isAnalyzing}
+                disabled={isRecording || isAnalyzing || isRequestingMic}
               >
                 Clear selection
               </button>
